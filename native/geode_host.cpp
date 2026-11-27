@@ -139,6 +139,17 @@ std::filesystem::path checkpointDirectory()
         return std::filesystem::path(explicitDir);
     if (const char *dataDir = std::getenv("AIO_DATA_DIR"); dataDir && *dataDir)
         return std::filesystem::path(dataDir) / "checkpoints" / "geode-native";
+#if defined(__APPLE__)
+    if (const char *home = std::getenv("HOME"); home && *home)
+        return std::filesystem::path(home) / "Library" / "Application Support" / "All-In-One Finder" /
+               "userdata" / "checkpoints" / "geode-native";
+#else
+    if (const char *xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg)
+        return std::filesystem::path(xdg) / "all-in-one-finder" / "userdata" / "checkpoints" / "geode-native";
+    if (const char *home = std::getenv("HOME"); home && *home)
+        return std::filesystem::path(home) / ".local" / "share" / "all-in-one-finder" / "userdata" /
+               "checkpoints" / "geode-native";
+#endif
 #endif
     std::error_code ec;
     const auto temp = std::filesystem::temp_directory_path(ec);

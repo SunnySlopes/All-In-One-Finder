@@ -1,4 +1,4 @@
-# Build the C engine DLL (allinone.dll) with CMake + Ninja.
+# Build the C engine shared library + aio-engine sidecar with CMake + Ninja.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts/build-engine.ps1
 #
@@ -22,9 +22,11 @@ Write-Host "configuring $build"
     -DCMAKE_CXX_COMPILER=C:/msys64/ucrt64/bin/g++.exe
 if ($LASTEXITCODE -ne 0) { throw 'cmake configure failed' }
 
-Write-Host 'building allinone.dll'
-& cmake --build $build
+Write-Host 'building allinone.dll + aio-engine'
+& cmake --build $build --target allinone aio-engine
 if ($LASTEXITCODE -ne 0) { throw 'cmake build failed' }
 
 Get-Item (Join-Path $build 'allinone.dll') | Select-Object FullName, @{n = 'MB'; e = { [math]::Round($_.Length / 1MB, 2) } }
+Get-Item (Join-Path $build 'aio-engine.exe') -ErrorAction SilentlyContinue |
+    Select-Object FullName, @{n = 'KB'; e = { [math]::Round($_.Length / 1KB, 1) } }
 Write-Host 'engine build OK'

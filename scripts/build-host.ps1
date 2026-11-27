@@ -40,16 +40,22 @@ Write-Host 'building aio-host.exe'
 & $gpp -std=c++20 -O2 -DUNICODE -D_UNICODE -DNOMINMAX -D_WIN32_WINNT=0x0A00 `
     -I (Join-Path $sdk 'include') -I $hostSrc -I (Join-Path $root 'native') `
     -o (Join-Path $hostBuild 'aio-host.exe') `
-    (Join-Path $hostSrc 'main.cpp') (Join-Path $root 'native\engine_server.cpp') (Join-Path $hostBuild 'host_res.o') `
+    (Join-Path $hostSrc 'main.cpp') `
+    (Join-Path $root 'native\engine_server.cpp') `
+    (Join-Path $root 'native\platform_dynlib.cpp') `
+    (Join-Path $hostBuild 'host_res.o') `
     -lole32 -loleaut32 -lshell32 -luser32 -lgdi32 -lcomdlg32 -ladvapi32 -ldwmapi `
     -mwindows -static -static-libgcc -static-libstdc++
 if ($LASTEXITCODE -ne 0) { throw 'aio-host build failed' }
 
-Write-Host 'building aio-engine.exe (developer tool, not shipped)'
+Write-Host 'building aio-engine.exe (product sidecar + regression driver)'
 & $gpp -std=c++20 -O2 -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 `
     -I (Join-Path $root 'native') `
     -o (Join-Path $root 'native\build-engine\aio-engine.exe') `
-    (Join-Path $root 'native\engine_main.cpp') (Join-Path $root 'native\engine_server.cpp') `
+    (Join-Path $root 'native\engine_main.cpp') `
+    (Join-Path $root 'native\engine_server.cpp') `
+    (Join-Path $root 'native\platform_dynlib.cpp') `
+    (Join-Path $root 'native\platform_paths.cpp') `
     -static -static-libgcc -static-libstdc++
 if ($LASTEXITCODE -ne 0) { throw 'aio-engine build failed' }
 

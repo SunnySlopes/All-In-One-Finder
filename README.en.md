@@ -94,36 +94,69 @@ Module build instructions, CLI, directory layout, and data generation are docume
 
 ## Technical Overview
 
-| Layer         | Technology                                                                                      |
-| ------------- | ----------------------------------------------------------------------------------------------- |
-| Desktop shell | Custom Win32 + WebView2 host (system Evergreen runtime)                                         |
-| Frontend      | Vite + TypeScript (hand-written DOM, no React/Vue)                                              |
-| Native engine | C/C++ DLL (cubiomes map and all searchers), stable C ABI + JSON                                 |
-| Process model | Host + `--engine` child process (anonymous pipes, length-prefixed JSON, single-threaded serial) |
-| Packaging     | NSIS portable (single-file LZMA)                                                                |
+| Layer         | Technology                                                                                         |
+| ------------- | -------------------------------------------------------------------------------------------------- |
+| Desktop shell | **Tauri 2** (`src-tauri/`) plus the transitional Win32 + WebView2 host                             |
+| Frontend      | Vite + TypeScript (hand-written DOM, no React/Vue)                                                 |
+| Native engine | C/C++ shared library (cubiomes map and all searchers), stable C ABI + JSON                         |
+| Process model | Shell + **`aio-engine` sidecar** (length-prefixed JSON on stdio); legacy host still uses `--engine` |
+| Packaging     | Tauri bundles (Win/macOS/Linux scripts) + legacy NSIS portable (WebView2)                          |
 
 ## Development and Packaging
 
-Requirements: Node.js (>= 22 recommended), GCC / CMake / Ninja from MSYS2 UCRT64, and the WebView2 Evergreen Runtime (usually bundled with Edge on Windows 10/11).
+Requirements: Node.js (>= 22 recommended). Engine: MSYS2 UCRT64 GCC/CMake/Ninja on Windows; Clang or GCC + CMake/Ninja on macOS/Linux. The Tauri shell also needs a stable Rust toolchain and each platform's WebView dependencies. The legacy WebView2 path still needs the Evergreen runtime.
 
-Besides Vite and TypeScript, `npm install` also installs the frontend checking tools (ESLint 9 + typescript-eslint 8 + Prettier 3). They are only used while developing/checking the frontend and **do not take part** in the `npm run engine` / `npm run host` / `npm run package` native builds, nor do they affect the size of the shipped exe.
+`npm install` pulls frontend checkers and `@tauri-apps/cli`. Native engine/host/Tauri builds belong on machines that have the toolchains; **source can land first and packages can be built later on the target OS**.
+
+### One-shot packaging per OS (recommended)
+
+Run the root script **on the target OS** (submodules, `npm install`, frontend, engine, Tauri → `release/`). Cross-building all three from one machine without a proper cross toolchain is not supported.
+
+| Platform | Script | Artifacts (examples) |
+|----------|--------|----------------------|
+| Windows x64 | [`build-win.bat`](build-win.bat) | `release/All-In-One Finder <ver>-windows-x64.msi` / `.exe` |
+| macOS | [`build-macos.sh`](build-macos.sh) | `release/All-In-One Finder <ver>-macos-arm64.dmg` (or x64) |
+| Linux | [`build-linux.sh`](build-linux.sh) | `release/All-In-One Finder <ver>-linux-x64.AppImage` |
+
+```powershell
+# Windows
+.\build-win.bat
+
+# macOS / Linux
+bash build-macos.sh
+bash build-linux.sh
+
+# or npm aliases (same entry points)
+npm run package:win
+npm run package:mac
+npm run package:linux
+npm run package:tauri   # dispatches by current OS
+```
+
+Optional env: `AIO_SKIP_NPM_INSTALL=1`, `AIO_SKIP_FRONTEND=1`, `AIO_SKIP_ENGINE=1`.
+
+### Step-by-step / legacy WebView2
 
 ```powershell
 git submodule update --init
 npm install
 
-npm run build       # frontend -> dist/
-npm run engine      # C/C++ engine -> native/build-engine/allinone.dll
-npm run host        # host -> native/host/build/aio-host.exe (with icon and version resources)
-npm run package     # assemble stage + NSIS -> release/All-In-One Finder <version>.exe
+npm run build          # frontend -> dist/
+npm run engine         # Windows: shared lib + aio-engine -> native/build-engine/
+npm run engine:unix    # macOS/Linux: same
+npm run host           # legacy WebView2 host (transitional)
+npm run package        # legacy NSIS portable (alias: package:webview2)
+.\build-webview2.bat   # legacy one-shot: frontend+engine+host+NSIS
 ```
 
 Development and regression:
 
 ```powershell
-npm run dev         # Vite 5173 + host --dev (renderer hot reload)
-npm run regression  # about 30 native cases (incl. the terrain/cave layer protocol), via aio-engine --serve
-npm run verify      # release gate: size / version resources / stage manifest / system DLL dependencies / smoke test
+npm run dev            # legacy WebView2: Vite 5173 + host --dev
+npm run dev:tauri      # Tauri dev (needs Rust + a built aio-engine)
+npm run regression     # ~30 native cases via aio-engine --serve
+npm run verify         # legacy NSIS release gate
+npm run verify:tauri   # light Tauri artifact gate (Windows)
 ```
 
 Checks and formatting:
@@ -143,8 +176,9 @@ Regression artifacts are written to `test-results/` (git-ignored) instead of the
 Notes:
 
 - The portable build is extracted to `%TEMP%` before running; sessions are saved to `%LOCALAPPDATA%\All-In-One Finder\session` first. If that location is not writable, it falls back to `%APPDATA%\All-In-One Finder`, `Documents\All-In-One Finder`, or `%TEMP%\All-In-One Finder`; the WebView2 profile and the trial/geode checkpoints live under the same writable base directory. Set the `AIO_SESSION_BASE` environment variable to force a base directory. A legacy `session/map.json` next to the exe is migrated automatically on first launch.
-- `npm run engine` requires the submodules and only supports MSYS2 UCRT64 (the engine relies on GCC's floating-point behavior and AVX2 optimization).
-- The GPU coarse scan is an optional runtime feature: OpenCL is loaded dynamically from `OpenCL.dll`, so building and packaging need neither an NVIDIA GPU, CUDA, nor an OpenCL SDK. With no usable device the engine falls back to CPU automatically. The cave page's switch is off for a new session and is saved in the session once enabled; the engine's stderr (including the OpenCL device line) goes to `engine.log` in the session directory instead of sharing the JSON pipe.
+- `npm run engine` requires the submodules; Windows still uses MSYS2 UCRT64 (FP behavior and x86_64 AVX2). `npm run engine:unix` uses the same CMake; aarch64 skips AVX2 TUs.
+- The GPU coarse scan is optional: OpenCL is loaded dynamically per platform (`OpenCL.dll` / `libOpenCL.so` / `OpenCL.framework`). Building and packaging need neither an NVIDIA GPU, CUDA, nor an OpenCL SDK; with no usable device the engine falls back to CPU. The cave page's switch is off for a new session and is saved once enabled; engine stderr (including the OpenCL device line) goes to `engine.log` in the session directory instead of sharing the JSON pipe.
+- Tauri and the legacy WebView2 host run in parallel: the frontend still talks through `window.aio` / `__AIO_RPC__`. Tauri injects `src-tauri/web/bridge.js`; the legacy host keeps `native/host/web/bridge.js`.
 - Do not use `--recursive` for the search submodules: their nested `cubiomes/` checkouts must stay uninitialized so the engine compiles only the shared `tools/cubiomes`; otherwise a duplicate or mismatched cubiomes header set is used.
 - The river kernel (DrownedCombinedFinder) keeps the historical path `tools/river`; its contents are now this engine rather than the old RiverFinder JNI. Upstream names the repository `river-native`, but this repository's directory, `.gitmodules` and `native/CMakeLists.txt` all use `tools/river`.
 - The repository root only holds sources and configuration: native build output lives under `native/build*` (ignored), frontend output in `dist/`, packaged output in `release/`.

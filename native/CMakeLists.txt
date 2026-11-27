@@ -138,8 +138,17 @@ add_library(lysh_core STATIC
 )
 set_target_properties(lysh_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(lysh_core PRIVATE "${LYSH}/src")
+# AVX2 only on x86_64; Apple Silicon / ARM Linux use the scalar path.
+set(AIO_IS_X86_64 FALSE)
+if (CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+  set(AIO_IS_X86_64 TRUE)
+endif()
+set(LYSH_ARCH_FLAGS "")
+if (AIO_IS_X86_64)
+  list(APPEND LYSH_ARCH_FLAGS -mavx2)
+endif()
 target_compile_options(lysh_core PRIVATE
-  -O3 -DNDEBUG -ffp-contract=off -mavx2
+  -O3 -DNDEBUG -ffp-contract=off ${LYSH_ARCH_FLAGS}
 )
 
 # 全花种：CTS 是 C11 + OpenMP，FlowerFarmSearch.cpp 是 C++20；单独编成 object
@@ -163,7 +172,9 @@ target_include_directories(flower_objs PRIVATE
   "${CMAKE_SOURCE_DIR}/../tools"
   "${CUBI}"
 )
-target_compile_definitions(flower_objs PRIVATE _WIN32)
+if (WIN32)
+  target_compile_definitions(flower_objs PRIVATE _WIN32)
+endif()
 target_compile_options(flower_objs PRIVATE
   -O3 -DNDEBUG -fwrapv -ffp-contract=off -fno-lto
   -include "${FLOWER}/cxx_compat/pre_cubiomes.h"
@@ -185,13 +196,15 @@ target_include_directories(trial_objs PRIVATE
   "${CUBI}"
 )
 target_compile_definitions(trial_objs PRIVATE
-  _WIN32
   TRIAL_ENGINE_VERSION="3.1.2"
   # 与 geode/trial 上游锁定的 qk-yiyihehe/cubiomes 补丁版本一致，避免恢复
   # 旧版 26.3 断点时把不兼容的结果当成同一任务。
   CUBIOMES_REVISION="ea575d85536eba8e89a4e2a0528a60d2094221c8"
   CUBIOMES_FINGERPRINT=0xea575d85536eba8eULL
 )
+if (WIN32)
+  target_compile_definitions(trial_objs PRIVATE _WIN32)
+endif()
 target_compile_options(trial_objs PRIVATE
   -O3 -DNDEBUG -fwrapv -fexceptions -ffp-contract=off -fno-lto
   -ffunction-sections -fdata-sections
@@ -236,10 +249,12 @@ target_include_directories(geode_objs PRIVATE
   "${CUBI}"
 )
 target_compile_definitions(geode_objs PRIVATE
-  _WIN32
   CUBIOMES_REVISION="ea575d85536eba8e89a4e2a0528a60d2094221c8"
   CUBIOMES_FINGERPRINT=0xea575d85536eba8eULL
 )
+if (WIN32)
+  target_compile_definitions(geode_objs PRIVATE _WIN32)
+endif()
 target_compile_options(geode_objs PRIVATE
   -O3 -DNDEBUG -fwrapv -fexceptions -ffp-contract=off -fno-lto
   -ffunction-sections -fdata-sections
@@ -290,7 +305,9 @@ target_compile_options(river_native_objs PRIVATE
   -ffunction-sections -fdata-sections
   -include "${LOWY}/cxx_compat/pre_cubiomes.h"
 )
-target_compile_definitions(river_native_objs PRIVATE _WIN32)
+if (WIN32)
+  target_compile_definitions(river_native_objs PRIVATE _WIN32)
+endif()
 
 # river-native 维护版 cubiomes 独有的两个函数（climateCaveBiome / mapVoronoiVolume），
 # 共享 tools/cubiomes 里没有。单独编一个 C TU，只有这两个符号，不会重复定义别的。
@@ -356,8 +373,10 @@ if (NOT AIO_DOUBLE_MONUMENT_REFACTORED)
 endif()
 set(SLIME_C
   "${SLIMERADAR}/cpu_search.c"
-  "${SLIMERADAR}/cpu_simd_avx2.c"
 )
+if (AIO_IS_X86_64)
+  list(APPEND SLIME_C "${SLIMERADAR}/cpu_simd_avx2.c")
+endif()
 # WebView2 host engine: stable C ABI (aio_call/aio_free/aio_abi_version) on top of
 # the Napi:: compatibility shim, so addon.cpp stays byte-for-byte unchanged.
 set(ALLINONE_BINDING_SOURCES aio_capi.cpp napi_shim/napi_impl.cpp)
@@ -376,11 +395,21 @@ add_library(allinone SHARED
   $<TARGET_OBJECTS:river_cubiomes_shim>
   ${ALLINONE_BINDING_SOURCES}
 )
-set_target_properties(allinone PROPERTIES
-  PREFIX ""
-  SUFFIX ".dll"
-  OUTPUT_NAME "allinone"
-)
+# Shared-library naming:
+#   Windows: allinone.dll (no lib prefix)
+#   Linux:   liballinone.so
+#   macOS:   liballinone.dylib
+if (WIN32)
+  set_target_properties(allinone PROPERTIES
+    PREFIX ""
+    SUFFIX ".dll"
+    OUTPUT_NAME "allinone"
+  )
+else()
+  set_target_properties(allinone PROPERTIES
+    OUTPUT_NAME "allinone"
+  )
+endif()
 target_include_directories(allinone PRIVATE
   ${ALLINONE_BINDING_INCLUDES}
   "${CMAKE_SOURCE_DIR}/../tools"
@@ -398,41 +427,72 @@ target_include_directories(allinone PRIVATE
   "${RN}/src"
   "${RN}/third_party"
 )
-target_compile_definitions(allinone PRIVATE
-  _WIN32
-)
+if (WIN32)
+  target_compile_definitions(allinone PRIVATE _WIN32)
+endif()
 if (AIO_DOUBLE_MONUMENT_REFACTORED)
   target_compile_definitions(allinone PRIVATE AIO_DOUBLE_MONUMENT_REFACTORED=1)
 else()
   target_compile_definitions(allinone PRIVATE AIO_DOUBLE_MONUMENT_REFACTORED=0)
 endif()
+set(ALLINONE_ARCH_FLAGS "")
+if (AIO_IS_X86_64)
+  list(APPEND ALLINONE_ARCH_FLAGS -mpopcnt)
+endif()
 target_compile_options(allinone PRIVATE
-  -O3 -DNDEBUG -fwrapv -fexceptions -flto -mpopcnt
+  -O3 -DNDEBUG -fwrapv -fexceptions -flto ${ALLINONE_ARCH_FLAGS}
   -ffunction-sections -fdata-sections
   -include "${LOWY}/cxx_compat/pre_cubiomes.h"
 )
-# SlimeRadar 的 AVX2 判定文件需要单独开 -mavx2；运行时仍由 CPUID 分派。
-set_source_files_properties("${SLIMERADAR}/cpu_simd_avx2.c"
-  PROPERTIES COMPILE_OPTIONS "-mavx2"
-)
-# 标量雷达热路径：-march=x86-64-v3 启用 AVX2/BMI2 等现代指令，
-# -funroll-loops 与 SlimeRadar 官方基准一致。
-set_source_files_properties("${SLIMERADAR}/cpu_search.c"
-  PROPERTIES COMPILE_OPTIONS "-march=x86-64-v3;-funroll-loops"
-)
+if (AIO_IS_X86_64)
+  # SlimeRadar 的 AVX2 判定文件需要单独开 -mavx2；运行时仍由 CPUID 分派。
+  set_source_files_properties("${SLIMERADAR}/cpu_simd_avx2.c"
+    PROPERTIES COMPILE_OPTIONS "-mavx2"
+  )
+  # 标量雷达热路径：-march=x86-64-v3 启用 AVX2/BMI2 等现代指令，
+  # -funroll-loops 与 SlimeRadar 官方基准一致。
+  set_source_files_properties("${SLIMERADAR}/cpu_search.c"
+    PROPERTIES COMPILE_OPTIONS "-march=x86-64-v3;-funroll-loops"
+  )
+endif()
 # OpenCL 粗筛主机侧的噪声参数必须与 cubiomes / CPU 路径保持同一浮点口径。
 set_source_files_properties("${LOWY}/GpuCoarse.cpp"
   PROPERTIES COMPILE_OPTIONS "-ffp-contract=off"
 )
 target_link_libraries(allinone PRIVATE
   cubiomes_objs lysh_core loots
-  -lwinpthread
 )
-target_link_options(allinone PRIVATE
-  -flto
-  -Wl,--gc-sections
-  -s
-  -static
-  -static-libgcc
-  -static-libstdc++
+if (WIN32)
+  target_link_libraries(allinone PRIVATE -lwinpthread)
+  target_link_options(allinone PRIVATE
+    -flto
+    -Wl,--gc-sections
+    -s
+    -static
+    -static-libgcc
+    -static-libstdc++
+  )
+else()
+  find_package(Threads REQUIRED)
+  target_link_libraries(allinone PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+  target_link_options(allinone PRIVATE -flto)
+  if (APPLE)
+    target_link_options(allinone PRIVATE -Wl,-dead_strip)
+  else()
+    target_link_options(allinone PRIVATE -Wl,--gc-sections -s)
+  endif()
+endif()
+
+# Product sidecar + regression driver (length-prefixed JSON on stdin/stdout).
+add_executable(aio-engine
+  engine_main.cpp
+  engine_server.cpp
+  platform_dynlib.cpp
+  platform_paths.cpp
 )
+target_include_directories(aio-engine PRIVATE "${CMAKE_SOURCE_DIR}")
+if (WIN32)
+  target_link_options(aio-engine PRIVATE -static -static-libgcc -static-libstdc++)
+else()
+  target_link_libraries(aio-engine PRIVATE ${CMAKE_DL_LIBS})
+endif()

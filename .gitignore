@@ -8,6 +8,15 @@ sourcemaps/
 .vite/
 .cache/
 
+# Tauri / Rust
+src-tauri/target/
+src-tauri/gen/
+src-tauri/binaries/aio-engine-*
+src-tauri/binaries/allinone.*
+src-tauri/binaries/liballinone.*
+src-tauri/resources/allinone.*
+src-tauri/resources/liballinone.*
+
 # Native build output (CMake, Ninja, compiled objects, import/static libs)
 native/build/
 native/build-engine/
@@ -127,4 +136,3 @@ ipch/
 
 # Local-only notes
 docs
-/build.bat

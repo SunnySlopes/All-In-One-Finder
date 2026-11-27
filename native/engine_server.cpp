@@ -1,24 +1,42 @@
 #include "engine_server.h"
 
 #include "aio_capi.h"
+#include "platform_dynlib.h"
 
+#include <cctype>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #include <fcntl.h>
 #include <io.h>
-
-#include <cstdint>
-#include <cstdio>
-#include <cstring>
+#else
+#include <unistd.h>
+#endif
 
 namespace aio {
 namespace {
 
+#if defined(_WIN32)
 using CallFn = const char *(STDMETHODCALLTYPE *)(const char *, const char *);
 using FreeFn = void(STDMETHODCALLTYPE *)(void *);
+using AbiFn = int(STDMETHODCALLTYPE *)();
+#else
+using CallFn = const char *(*)(const char *, const char *);
+using FreeFn = void (*)(void *);
+using AbiFn = int (*)();
+#endif
 
 CallFn g_call = nullptr;
 FreeFn g_free = nullptr;
 
+#if defined(_WIN32)
 bool readAll(HANDLE handle, void *data, DWORD size)
 {
     auto *bytes = static_cast<uint8_t *>(data);
@@ -60,6 +78,49 @@ bool writeFrame(const std::string &payload)
     return writeAll(GetStdHandle(STD_OUTPUT_HANDLE), &length, sizeof(length)) &&
            writeAll(GetStdHandle(STD_OUTPUT_HANDLE), payload.data(), length);
 }
+#else
+bool readAllFd(int fd, void *data, size_t size)
+{
+    auto *bytes = static_cast<uint8_t *>(data);
+    while (size)
+    {
+        const ssize_t got = read(fd, bytes, size);
+        if (got <= 0) return false;
+        bytes += static_cast<size_t>(got);
+        size -= static_cast<size_t>(got);
+    }
+    return true;
+}
+
+bool writeAllFd(int fd, const void *data, size_t size)
+{
+    const auto *bytes = static_cast<const uint8_t *>(data);
+    while (size)
+    {
+        const ssize_t written = write(fd, bytes, size);
+        if (written <= 0) return false;
+        bytes += static_cast<size_t>(written);
+        size -= static_cast<size_t>(written);
+    }
+    return true;
+}
+
+bool readFrame(std::string &payload)
+{
+    uint32_t length = 0;
+    if (!readAllFd(STDIN_FILENO, &length, sizeof(length))) return false;
+    if (length > 32u * 1024u * 1024u) return false;
+    payload.resize(length);
+    return length == 0 || readAllFd(STDIN_FILENO, &payload[0], length);
+}
+
+bool writeFrame(const std::string &payload)
+{
+    const uint32_t length = static_cast<uint32_t>(payload.size());
+    return writeAllFd(STDOUT_FILENO, &length, sizeof(length)) &&
+           writeAllFd(STDOUT_FILENO, payload.data(), length);
+}
+#endif
 
 // Requests look like {"id":7,"op":"renderTiles","args":{...}}; the server only
 // needs id/op/args, so a tiny scanner avoids a second JSON parser.
@@ -103,7 +164,11 @@ bool parseRequest(const std::string &request, int64_t &id, std::string &op, std:
                     else if (c == '"') inString = false;
                     continue;
                 }
-                if (c == '"') { inString = true; continue; }
+                if (c == '"')
+                {
+                    inString = true;
+                    continue;
+                }
                 if (c == openChar) ++depth;
                 else if (c == closeChar && --depth == 0)
                 {
@@ -125,7 +190,11 @@ bool parseRequest(const std::string &request, int64_t &id, std::string &op, std:
                 const char c = request[j];
                 if (escaped) escaped = false;
                 else if (c == '\\') escaped = true;
-                else if (c == '"') { ++j; break; }
+                else if (c == '"')
+                {
+                    ++j;
+                    break;
+                }
             }
             args = request.substr(i, j - i);
         }
@@ -150,31 +219,53 @@ std::string withId(const std::string &envelope, int64_t id)
     return std::string(prefix) + envelope.substr(1);
 }
 
+#if defined(_WIN32)
+std::string wideToUtf8(const std::wstring &text)
+{
+    if (text.empty()) return {};
+    const int needed = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0,
+                                           nullptr, nullptr);
+    if (needed <= 0) return {};
+    std::string out(static_cast<size_t>(needed), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(), needed, nullptr, nullptr);
+    return out;
+}
+#endif
+
 } // namespace
 
-bool loadEngine(const std::wstring &dllPath)
+bool loadEngine(const std::string &dllPathUtf8)
 {
-    HMODULE module = LoadLibraryW(dllPath.empty() ? L"allinone.dll" : dllPath.c_str());
+    platform::DynLib module = platform::loadLibrary(dllPathUtf8);
     if (!module)
     {
-        std::fwprintf(stderr, L"cannot load engine dll (error %lu)\n", GetLastError());
+        std::fprintf(stderr, "cannot load engine library (%s): %s\n",
+                     dllPathUtf8.empty() ? platform::defaultEngineLibraryName() : dllPathUtf8.c_str(),
+                     platform::lastErrorMessage().c_str());
         return false;
     }
-    g_call = reinterpret_cast<CallFn>(GetProcAddress(module, "aio_call"));
-    g_free = reinterpret_cast<FreeFn>(GetProcAddress(module, "aio_free"));
-    auto abi = reinterpret_cast<int(STDMETHODCALLTYPE *)()>(GetProcAddress(module, "aio_abi_version"));
+    g_call = reinterpret_cast<CallFn>(platform::getSymbol(module, "aio_call"));
+    g_free = reinterpret_cast<FreeFn>(platform::getSymbol(module, "aio_free"));
+    auto abi = reinterpret_cast<AbiFn>(platform::getSymbol(module, "aio_abi_version"));
     if (!g_call || !g_free || !abi)
     {
-        std::fwprintf(stderr, L"engine dll is missing aio_* exports\n");
+        std::fprintf(stderr, "engine library is missing aio_* exports\n");
         return false;
     }
     if (abi() != AIO_ABI_VERSION)
     {
-        std::fwprintf(stderr, L"engine ABI mismatch: dll=%d host=%d\n", abi(), AIO_ABI_VERSION);
+        std::fprintf(stderr, "engine ABI mismatch: lib=%d host=%d\n", abi(), AIO_ABI_VERSION);
         return false;
     }
     return true;
 }
+
+#if defined(_WIN32)
+bool loadEngine(const std::wstring &dllPath)
+{
+    return loadEngine(wideToUtf8(dllPath));
+}
+#endif
 
 std::string callOp(const std::string &op, const std::string &args)
 {
@@ -191,14 +282,16 @@ std::string handleRequest(const std::string &request)
     int64_t id = 0;
     std::string op;
     std::string args;
-    if (!parseRequest(request, id, op, args))
-        return "{\"id\":0,\"ok\":false,\"error\":\"bad-request\"}";
+    if (!parseRequest(request, id, op, args)) return "{\"id\":0,\"ok\":false,\"error\":\"bad-request\"}";
     return withId(callOp(op, args), id);
 }
 
 int runServer()
 {
+#if defined(_WIN32)
     _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
     writeFrame("{\"ready\":true,\"abi\":1}");
     std::string request;
     while (readFrame(request)) writeFrame(handleRequest(request));
@@ -206,5 +299,3 @@ int runServer()
 }
 
 } // namespace aio
-
-
