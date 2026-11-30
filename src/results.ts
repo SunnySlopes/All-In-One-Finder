@@ -1,7 +1,7 @@
 import { parseCoords } from './coords';
 import { escapeText, showNotice } from './dialog';
 import { flowerMapVersion, type FlowerVersionTier } from './flower';
-import type { GeodeView } from './geode';
+import { geodeMapVersion, type GeodeView } from './geode';
 import { applyI18n, biomeLabel, t } from './i18n';
 import type { MapView } from './map';
 import type {
@@ -15,10 +15,11 @@ import type {
   TrialHit,
   WitchHit,
 } from './native';
-import { RIVER_MAP_VERSION } from './river';
+import { riverMapVersion } from './river';
 import { isDripstoneTab, type SearcherId } from './searchers';
 import { slimeMapVersion, type SlimeVersionGroup } from './slime';
 import { trialMapVersion, type TrialVersionTier } from './trial';
+import { lowyJumpMc, lowyTierFromMap, structureJumpMc, type LowyUiVersion } from './version-tiers';
 import { witchMapVersion, type WitchVersionGroup } from './witch';
 
 /** 24 < r <= 128 刷怪环的格点总面积；溶洞与史莱姆共用同一口径，河流展示也沿用该分母。 */
@@ -132,6 +133,7 @@ export class ResultsColumn {
     modernActivity: true,
   };
   private riverHits: RiverHit[] = [];
+  private riverVersion: LowyUiVersion = 'sulfur';
   /** 当前结果的显示分母（由引擎按挂机Y±24 裁剪后给出，替代硬编码 RIVER_FULL_RING）。 */
   private riverFullArea = RIVER_FULL_RING;
   /** 最近一次河流搜索是否为纯河流模式：决定结果卡第一行显示哪个等效面积。 */
@@ -498,8 +500,9 @@ export class ResultsColumn {
     else this.updateExportButtons();
   }
 
-  clearRiver(listMode = false): void {
+  clearRiver(listMode = false, version: LowyUiVersion = 'sulfur'): void {
     this.riverHits = [];
+    this.riverVersion = version;
     this.listMode = listMode;
     if (this.viewTab !== 'map') this.listModeByTab[this.viewTab] = listMode;
     if (displayFor(this.viewTab) === 'river' || this.viewTab === 'map') this.display = 'river';
@@ -643,7 +646,11 @@ export class ResultsColumn {
 
   private performJump(x: number, z: number, seed?: string, fromResult = false): void {
     const dripstoneResult = isDripstoneTab(this.sourceTab);
-    const lowyVersion = dripstoneResult && this.sourceTab ? this.lowyStates[this.sourceTab]?.mapVersion : undefined;
+    const lowyStored =
+      dripstoneResult && this.sourceTab ? this.lowyStates[this.sourceTab]?.mapVersion : undefined;
+    const lowyVersion = lowyStored
+      ? lowyJumpMc(lowyTierFromMap(lowyStored), this.map.getVersionName())
+      : undefined;
     // 溶洞结果跳图固定打开刷怪环（24/128），与河流/史莱姆等搜索器一致；
     // 手动坐标跳转仍尊重用户的勾选状态。
     if (dripstoneResult && fromResult) this.spawnCheck.checked = true;
@@ -659,7 +666,7 @@ export class ResultsColumn {
         seed,
         y: jumpY,
         dimension: dripstoneResult ? 0 : undefined,
-        mcVersion: lowyVersion || undefined,
+        mcVersion: lowyVersion,
         spawnCircles: draw,
       });
     };
@@ -676,7 +683,7 @@ export class ResultsColumn {
         seed: hit.seed,
         y: -64,
         dimension: 0,
-        mcVersion: slimeMapVersion(this.slimeVersion),
+        mcVersion: slimeMapVersion(this.slimeVersion, this.map.getVersionName()),
         slimeChunks: true,
         spawnCircles: true,
       });
@@ -737,7 +744,7 @@ export class ResultsColumn {
         seed: hit.seed,
         y,
         dimension: 0,
-        mcVersion: witchMapVersion(this.witchVersion),
+        mcVersion: witchMapVersion(this.witchVersion, this.map.getVersionName()),
         features: ['swamp_hut'],
         spawnCircles: false,
       });
@@ -815,7 +822,7 @@ export class ResultsColumn {
         seed: hit.seed,
         y,
         dimension: 0,
-        mcVersion: trialMapVersion(this.trialVersion),
+        mcVersion: trialMapVersion(this.trialVersion, this.map.getVersionName()),
         largeBiomes: false,
         features: ['trial_chambers'],
         areaOverlay: window.circle
@@ -850,7 +857,7 @@ export class ResultsColumn {
         seed: hit.seed,
         y,
         dimension: 0,
-        mcVersion: view.mapVersion,
+        mcVersion: geodeMapVersion(view.version, view.mapVersion, this.map.getVersionName()),
         largeBiomes: false,
         features: ['geode'],
         spawnCircles: !view.modernActivity,
@@ -873,7 +880,7 @@ export class ResultsColumn {
         seed: hit.seed,
         y: hit.sampleY,
         dimension: 0,
-        mcVersion: RIVER_MAP_VERSION,
+        mcVersion: riverMapVersion(this.riverVersion, this.map.getVersionName()),
         spawnCircles: true,
       });
     };
@@ -886,6 +893,7 @@ export class ResultsColumn {
     const y = this.map.getY();
     const jump = () => {
       this.map.clearSpawnCircles();
+      const mcVersion = structureJumpMc(this.map.getVersionName());
       if (hit.mode === 1) {
         this.map.jumpTo({
           x: focus.x,
@@ -893,7 +901,7 @@ export class ResultsColumn {
           seed: hit.seed,
           y,
           dimension: 0,
-          mcVersion: '26.3',
+          mcVersion,
           features: ['monument'],
           spawnCircles: false,
           spawnCenters: [
@@ -912,7 +920,7 @@ export class ResultsColumn {
           seed: hit.seed,
           y,
           dimension: 0,
-          mcVersion: '26.3',
+          mcVersion,
           features: ['monument'],
           spawnCircles: false,
           areaOverlay: {
@@ -932,7 +940,7 @@ export class ResultsColumn {
         seed: hit.seed,
         y,
         dimension: 0,
-        mcVersion: '26.3',
+        mcVersion,
         features: ['monument'],
         spawnCircles: true,
       });
@@ -953,7 +961,7 @@ export class ResultsColumn {
         seed: hit.seed,
         y,
         dimension: -1,
-        mcVersion: '26.3',
+        mcVersion: structureJumpMc(this.map.getVersionName()),
         features: ['fortress'],
         spawnCircles: true,
         spawnRadii: radii,

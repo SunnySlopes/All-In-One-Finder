@@ -7,6 +7,7 @@ import { applyForm, applyRunLock, captureForm, RunTimer, paintProgressCard, init
 import type { ResultsColumn } from './results';
 import type { SearcherId } from './searchers';
 import { pickSeedListFile } from './search-seeds';
+import { lowyTierFromMap, resolveLowyMc, type LowyUiVersion } from './version-tiers';
 
 const LUCKY_AREA = 6000001 * 6000001;
 const LUCKY_BELOW = 0.75;
@@ -50,23 +51,6 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 const RIVER_HINT_AREA = 100000 * 100000;
 
 type SeedMode = 'single' | 'list';
-type LowyUiVersion = 'pre' | 'sulfur';
-
-function resolveLowyMc(ui: LowyUiVersion, versions: McVersion[]): number {
-  if (ui === 'sulfur') {
-    const hit =
-      versions.find((item) => item.name === '26.3') ||
-      versions.find((item) => item.name === '26.2') ||
-      versions[versions.length - 1];
-    return hit?.id ?? 0;
-  }
-  const hit =
-    versions.find((item) => item.name === '26.1') ||
-    versions.find((item) => item.name === '1.21.11') ||
-    versions.find((item) => item.name.startsWith('1.21')) ||
-    versions[0];
-  return hit?.id ?? 0;
-}
 
 export class SearchPanel {
   readonly root: HTMLElement;
@@ -319,6 +303,23 @@ export class SearchPanel {
     applyI18n(this.version);
     void this.refreshSupport();
     this.render();
+  }
+
+  /** Sync version dropdown from the map version label (e.g. 26.3 / 1.21.1). */
+  syncVersionFromMap(mapName: string): void {
+    this.uiVersion = lowyTierFromMap(mapName);
+    this.version.value = this.uiVersion;
+    // 普通溶洞 / 大坑共用一块面板，但 formStates 按 tab 分存；
+    // 只改当前 uiVersion 的话，切到另一 tab 会把地图同步结果盖掉。
+    for (const id of ['LowYDripstoneCave', 'LowYPitDripstoneCave'] as SearcherId[]) {
+      const state = this.formStates[id];
+      if (!state) continue;
+      state.uiVersion = this.uiVersion;
+      if (state.form && typeof state.form === 'object') {
+        (state.form as Record<string, unknown>)['s-version'] = this.uiVersion;
+      }
+    }
+    void this.refreshSupport();
   }
 
   refresh(): void {

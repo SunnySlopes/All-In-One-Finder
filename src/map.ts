@@ -713,6 +713,8 @@ export class MapView {
   private drawing = false;
   private drawQueued = false;
   onSeedChange: (seed: string) => void = () => {};
+  /** Fired when the map MC version select changes (user, jump, or session). */
+  onVersionChange: (versionName: string) => void = () => {};
   /** Fired after the map dimension select changes (including jump/session restore). */
   onDimensionChange: (dim: number) => void = () => {};
 
@@ -896,6 +898,10 @@ export class MapView {
     return version?.name ?? '';
   }
 
+  private notifyVersionChange(): void {
+    this.onVersionChange(this.getVersionName());
+  }
+
   /** 当前地图 Y；带 dimension 但没传 y 时 jumpTo 会重置，结果跳转需显式保留。 */
   getY(): number {
     const value = Number(this.y.value);
@@ -990,6 +996,7 @@ export class MapView {
       const match = this.findVersion(options.mcVersion);
       if (match) this.version.value = String(match.id);
     }
+    const versionChanged = this.version.value !== previous.version;
     if (options.largeBiomes != null) {
       this.large.checked = options.largeBiomes;
     }
@@ -1041,6 +1048,7 @@ export class MapView {
     this.spawnMidpoint = !!options.spawnMidpoint && this.spawnOverlays.length >= 2;
     this.areaOverlay = options.areaOverlay ?? null;
     this.queueFeatures();
+    if (versionChanged) this.notifyVersionChange();
     requestAnimationFrame(() => {
       this.resize();
       this.queueDraw();
@@ -1146,6 +1154,7 @@ export class MapView {
     this.schedule(true);
     this.queueFeatures();
     this.onSeedChange(data.seed);
+    this.notifyVersionChange();
     this.onDimensionChange(this.getDim());
   }
 
@@ -1277,6 +1286,7 @@ export class MapView {
     };
     this.version.addEventListener('change', () => {
       worldChanged();
+      this.notifyVersionChange();
     });
     this.dimension.addEventListener('change', () => {
       this.y.value = String(defaultYForDim(Number(this.dimension.value)));

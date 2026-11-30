@@ -211,6 +211,21 @@ function pushSeedToSingleTabs(seed: string): void {
 
 map.onSeedChange = (seed) => pushSeedToSingleTabs(seed);
 
+/** Sync searcher version dropdowns with the map version display. */
+function syncSearcherVersionsFromMap(versionName?: string): void {
+  const name = versionName || map.getVersionName();
+  if (!name) return;
+  search.syncVersionFromMap(name);
+  slime.syncVersionFromMap(name);
+  witch.syncVersionFromMap(name);
+  flower.syncVersionFromMap(name);
+  trial.syncVersionFromMap(name);
+  geode.syncVersionFromMap(name);
+  river.syncVersionFromMap(name);
+}
+
+map.onVersionChange = (versionName) => syncSearcherVersionsFromMap(versionName);
+
 // 原生宿主在关闭窗口前调用它，把当前地图状态同步落盘，避免异步 session 写入被关闭流程截断。
 window.__AIO_SESSION_B64__ = () => {
   if (!map.hasLoaded()) return '';
@@ -552,8 +567,21 @@ setWindowTitle();
 
 void Promise.all([call<McVersion[]>('versions'), call<FeatureInfo[]>('features')])
   .then(([versions, features]) => {
+    search.load(versions);
+    slime.load(versions);
+    witch.load();
+    flower.load(versions);
+    trial.load();
+    geode.load(versions);
+    river.load(versions);
+    fortressCross.load(versions);
+    fortressSpan.load(versions);
+    monumentDouble.load(versions);
+    monumentMulti.load(versions);
     void map.load(versions, features).then(async (session) => {
       pushSeedToSingleTabs(map.getSeed());
+      // Default searcher tiers from the map; session searchers overwrite when present.
+      syncSearcherVersionsFromMap();
       const shared = session
         ? await resolveSharedSeed({
             seedMode: session.seedMode === 'list' ? 'list' : 'single',
@@ -571,17 +599,6 @@ void Promise.all([call<McVersion[]>('versions'), call<FeatureInfo[]>('features')
       // 搜索器条件已恢复：补写一次，完成旧 session → 去重格式的迁移。
       if (session) map.saveNow();
     });
-    search.load(versions);
-    slime.load(versions);
-    witch.load();
-    flower.load(versions);
-    trial.load();
-    geode.load(versions);
-    river.load(versions);
-    fortressCross.load(versions);
-    fortressSpan.load(versions);
-    monumentDouble.load(versions);
-    monumentMulti.load(versions);
     applyI18n();
     map.refreshText();
     results.refresh();

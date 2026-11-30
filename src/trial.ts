@@ -5,6 +5,7 @@ import { escapeAttr, formatDuration, messageOf, applyRunLock, RunTimer, applyFor
 import type { ResultsColumn, TrialWindowView } from './results';
 import { isOtherSearcherRunning } from './run-lock';
 import { pickSeedListFile } from './search-seeds';
+import { trialJumpMc, trialTierFromMap } from './version-tiers';
 
 export type TrialVersionTier = 'legacy' | 'modern' | 'latest';
 
@@ -61,12 +62,9 @@ export function trialGeneration(tier: TrialVersionTier): number {
   return 3;
 }
 
-/** Map version used when jumping to a result (matches the engine's generation data). */
-export function trialMapVersion(tier: TrialVersionTier): string {
-  // The app's map version table has 1.21.1 but not bare 1.21; both belong to generation 1.
-  if (tier === 'legacy') return '1.21.1';
-  if (tier === 'modern') return '26.2';
-  return '26.3';
+/** Map version used when jumping to a result; undefined keeps the current map version. */
+export function trialMapVersion(tier: TrialVersionTier, current: string): string | undefined {
+  return trialJumpMc(tier, current);
 }
 
 function clampRatio(value: number): number {
@@ -293,6 +291,11 @@ export class TrialPanel {
 
   load(): void {
     this.render();
+  }
+
+  syncVersionFromMap(mapName: string): void {
+    this.tier = trialTierFromMap(mapName);
+    this.version.value = this.tier;
   }
 
   refresh(): void {

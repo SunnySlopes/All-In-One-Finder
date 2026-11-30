@@ -95,7 +95,9 @@ export class FortressPanel {
         <div id="f-seed-block"></div>
         <div class="grid">
           <label data-i18n="common.search.version"></label>
-          <select id="f-version" disabled><option>1.18~26.3</option></select>
+          <select id="f-version" disabled data-no-persist>
+            <option value="1.18+" selected>1.18+</option>
+          </select>
           <label data-i18n="common.search.threads"></label><input id="f-threads" type="number" min="1" max="256" value="8" />
           <label data-i18n="common.search.minX"></label><input id="f-minx" type="number" value="-16384" />
           <label data-i18n="common.search.maxX"></label><input id="f-maxx" type="number" value="16383" />
@@ -266,8 +268,18 @@ export class FortressPanel {
     applyI18n(host);
   }
 
+  /** 要塞仅一档 1.18+；会话里旧标签（如 1.18~26.3）会对不上 option 导致空白。 */
+  private syncVersionSelect(): void {
+    const select = this.root.querySelector<HTMLSelectElement>('#f-version');
+    if (!select) return;
+    select.innerHTML = '<option value="1.18+" selected>1.18+</option>';
+    select.value = '1.18+';
+    select.disabled = true;
+  }
+
   private render(): void {
     this.seedModeSelect.value = this.seedMode;
+    this.syncVersionSelect();
     this.renderSeedBlock();
 
     const params = this.root.querySelector('#f-params')!;
@@ -351,6 +363,8 @@ export class FortressPanel {
     this.footer.querySelector('#f-stop')?.addEventListener('click', () => void call('fortressSearchStop'));
     applyI18n(this.root);
     applyRunLock(this.root, this.running, this.paused);
+    // applyRunLock 解锁时可能清掉原生 disabled，唯一档位下拉需保持不可改。
+    this.syncVersionSelect();
     if (this.lastStatus) this.paintStatus(this.lastStatus);
     initProgressCard(this.footer, 'f');
   }

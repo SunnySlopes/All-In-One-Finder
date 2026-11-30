@@ -5,8 +5,9 @@ import { escapeAttr, formatDuration, messageOf, applyRunLock, RunTimer, applyFor
 import type { ResultsColumn } from './results';
 import { isOtherSearcherRunning } from './run-lock';
 import { pickSeedListFile } from './search-seeds';
+import { flowerJumpMc, flowerTierFromMap, type FlowerVersionTier } from './version-tiers';
 
-export type FlowerVersionTier = 'legacy' | 'latest';
+export type { FlowerVersionTier };
 
 type SeedMode = 'single' | 'list';
 
@@ -32,26 +33,9 @@ const VERSION_OPTIONS: { value: FlowerVersionTier; label: string }[] = [
   { value: 'latest', label: '1.21.4+' },
 ];
 
-/** 旧档结果跳图：当前地图版本不高于 1.21.3 时沿用，否则固定 1.21.3。 */
-export function flowerMapVersion(tier: FlowerVersionTier, current: string): string {
-  if (tier === 'latest') return '26.3';
-  const tuple = versionTuple(current);
-  const limit = [1, 21, 3];
-  if (tuple && compareTuple(tuple, limit) <= 0) return current;
-  return '1.21.3';
-}
-
-function versionTuple(value: string): number[] | null {
-  const match = /^(\d+)\.(\d+)(?:\.(\d+))?/.exec(value);
-  if (!match) return null;
-  return [Number(match[1]), Number(match[2]), Number(match[3] ?? 0)];
-}
-
-function compareTuple(a: number[], b: number[]): number {
-  for (let i = 0; i < 3; i++) {
-    if (a[i] !== b[i]) return a[i] - b[i];
-  }
-  return 0;
+/** 结果跳图：当前地图版本在档位范围内则不改版本。 */
+export function flowerMapVersion(tier: FlowerVersionTier, current: string): string | undefined {
+  return flowerJumpMc(tier, current);
 }
 
 export class FlowerPanel {
@@ -240,6 +224,11 @@ export class FlowerPanel {
   load(versions: McVersion[]): void {
     this.versions = versions;
     this.render();
+  }
+
+  syncVersionFromMap(mapName: string): void {
+    this.tier = flowerTierFromMap(mapName);
+    this.version.value = this.tier;
   }
 
   refresh(): void {

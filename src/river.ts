@@ -4,7 +4,6 @@ import {
   call,
   type McVersion,
   type RiverStatus,
-  type RiverVersion,
   type RiverWarning,
   RIVER_WARN_SPAN_GT_24,
   RIVER_WARN_YMIN_GT_NEG58,
@@ -13,12 +12,16 @@ import { escapeAttr, formatDuration, messageOf, applyRunLock, RunTimer, applyFor
 import type { ResultsColumn } from './results';
 import type { SearcherId } from './searchers';
 import { pickSeedListFile } from './search-seeds';
-
-export const RIVER_MAP_VERSION = '26.3';
+import { lowyJumpMc, lowyTierFromMap, resolveLowyMc, type LowyUiVersion } from './version-tiers';
 
 type SeedMode = 'single' | 'list';
 /** 模式：河流（不统计溶洞）/ 溶洞（河流+溶洞）。 */
 type RiverMode = 'river' | 'cave';
+
+/** 结果跳图：当前地图版本在档位范围内则不改版本。 */
+export function riverMapVersion(tier: LowyUiVersion, current: string): string | undefined {
+  return lowyJumpMc(tier, current);
+}
 
 /** 24 < r <= 128 的完整环面积：π × (128² − 24²) ≈ 49662，与上游一致。 */
 const FULL_RING = 49662;
@@ -110,13 +113,6 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-function resolveRiverMc(versions: McVersion[]): number | null {
-  const modern = versions.find((item) => item.name === '26.3');
-  if (modern) return modern.id;
-  const fallback = versions.find((item) => item.name === '26.2') || versions[versions.length - 1];
-  return fallback ? fallback.id : null;
-}
-
 export class RiverPanel {
   readonly root: HTMLElement;
   private footer!: HTMLElement;
@@ -136,7 +132,7 @@ export class RiverPanel {
   private sampleY!: HTMLInputElement;
   private modeSelect!: HTMLSelectElement;
   private versionSelect!: HTMLSelectElement;
-  private riverVersions: RiverVersion[] = [];
+  private uiVersion: LowyUiVersion = 'sulfur';
   private minX!: HTMLInputElement;
   private maxX!: HTMLInputElement;
   private minZ!: HTMLInputElement;
@@ -189,7 +185,10 @@ export class RiverPanel {
         <div id="rv-seed-block"></div>
         <div class="grid">
           <label data-i18n="common.search.version"></label>
-          <select id="rv-version"><option>1.18~26.3+</option></select>
+          <select id="rv-version">
+            <option value="sulfur" data-i18n="dripstonecave.verSulfur"></option>
+            <option value="pre" data-i18n="dripstonecave.verPre"></option>
+          </select>
           <label data-i18n="common.search.threads"></label><input id="rv-threads" type="number" min="1" max="256" value="8" />
           <label data-i18n="common.search.minX"></label><input id="rv-minx" type="number" value="-65536" />
           <label data-i18n="common.search.maxX"></label><input id="rv-maxx" type="number" value="65535" />
@@ -270,6 +269,9 @@ export class RiverPanel {
     this.root.querySelector('#rv-preset-empty')!.addEventListener('click', () => this.applyPreset(PRESET_EMPTY));
     this.root.querySelector('#rv-preset-surface')!.addEventListener('click', () => this.applyPreset(PRESET_SURFACE));
     this.modeSelect.addEventListener('change', () => this.applyMode());
+    this.versionSelect.addEventListener('change', () => {
+      this.uiVersion = this.versionSelect.value === 'pre' ? 'pre' : 'sulfur';
+    });
     this.seedModeSelect.addEventListener('change', () => {
       this.seedMode = this.seedModeSelect.value as SeedMode;
       this.resetDefaultArea();
@@ -287,6 +289,7 @@ export class RiverPanel {
     return {
       form: captureForm(this.root),
       seedMode: this.seedMode,
+      uiVersion: this.uiVersion,
       seed: this.seed,
       seedText: this.seedText,
       seedListPath: this.seedListPath,
@@ -297,12 +300,15 @@ export class RiverPanel {
     if (!state || typeof state !== 'object') return;
     const s = state as Record<string, unknown>;
     if (s.seedMode === 'single' || s.seedMode === 'list') this.seedMode = s.seedMode;
+    if (s.uiVersion === 'pre' || s.uiVersion === 'sulfur') this.uiVersion = s.uiVersion;
     if (typeof s.seed === 'string') this.seed = s.seed;
     if (typeof s.seedText === 'string') this.seedText = s.seedText;
     if (typeof s.seedListPath === 'string') this.seedListPath = s.seedListPath;
     applyForm(this.root, s);
+    this.versionSelect.value = this.uiVersion;
     this.render();
     applyForm(this.root, s);
+    this.versionSelect.value = this.uiVersion;
   }
 
   setSeedFromMap(seed: string): void {
@@ -316,45 +322,18 @@ export class RiverPanel {
 
   load(versions: McVersion[]): void {
     this.versions = versions;
-    this.loadVersions();
+    this.versionSelect.innerHTML = `
+      <option value="sulfur" data-i18n="dripstonecave.verSulfur"></option>
+      <option value="pre" data-i18n="dripstonecave.verPre"></option>
+    `;
+    this.versionSelect.value = this.uiVersion;
+    applyI18n(this.versionSelect);
     this.render();
   }
 
-  /**
-   * 版本下拉：由引擎的 riverVersions() 填充，按版本号从高到低倒排，默认 26.3。
-   * 引擎不可用时回退到 versions 列表里的 26.3 / 26.2。
-   */
-  private loadVersions(): void {
-    const apply = (list: RiverVersion[]) => {
-      this.riverVersions = list;
-      this.versionSelect.innerHTML = list
-        .map((v) => `<option value="${v.mc}">${escapeAttr(v.label)}</option>`)
-        .join('');
-      const preferred = list.find((v) => v.label === '26.3') ?? list[0];
-      if (preferred) this.versionSelect.value = String(preferred.mc);
-    };
-    void call<RiverVersion[]>('riverVersions')
-      .then((list) => {
-        if (Array.isArray(list) && list.length) {
-          // 引擎返回的是升序（1.18 → 26.3），这里倒排成从高到低。
-          apply([...list].reverse());
-        } else {
-          this.applyFallbackVersions();
-        }
-      })
-      .catch(() => this.applyFallbackVersions());
-  }
-
-  private applyFallbackVersions(): void {
-    const order = ['26.3', '26.2', '26.1', '26.1.2', '26.1.1'];
-    const list: RiverVersion[] = [];
-    for (const label of order) {
-      const hit = this.versions.find((v) => v.name === label);
-      if (hit) list.push({ label: hit.name, mc: hit.id });
-    }
-    this.riverVersions = list;
-    this.versionSelect.innerHTML = list.map((v) => `<option value="${v.mc}">${escapeAttr(v.label)}</option>`).join('');
-    if (list.length) this.versionSelect.value = String(list[0].mc);
+  syncVersionFromMap(mapName: string): void {
+    this.uiVersion = lowyTierFromMap(mapName);
+    this.versionSelect.value = this.uiVersion;
   }
 
   refresh(): void {
@@ -754,7 +733,7 @@ export class RiverPanel {
       /* 记下本次搜索的模式与折算系数：结果卡第一行的等效面积口径随之切换。 */
       this.lastPureRiver = pureRiver;
       this.lastConversion = conversion > 0 ? conversion : 4880 / 7011;
-      this.results?.clearRiver(listMode);
+      this.results?.clearRiver(listMode, this.uiVersion);
       this.running = true;
       this.paused = false;
       this.stopping = false;
@@ -769,11 +748,10 @@ export class RiverPanel {
     }
   }
 
-  /** 由版本下拉框取 mc；下拉框尚未填充时回退到 resolveRiverMc。 */
+  /** 与溶洞页相同的两档解析。 */
   private resolveMc(): number | null {
-    const picked = Number(this.versionSelect.value);
-    if (Number.isFinite(picked) && picked > 0) return picked;
-    return resolveRiverMc(this.versions);
+    const mc = resolveLowyMc(this.uiVersion, this.versions);
+    return mc > 0 ? mc : null;
   }
 
   /** 大面积提示选「是」：带参数切到溶洞页。 */
@@ -781,13 +759,9 @@ export class RiverPanel {
     const yMin = Math.round(Number(this.yMin.value));
     const yMax = Math.round(Number(this.yMax.value));
     const height = Number.isFinite(yMax) && Number.isFinite(yMin) ? yMax - yMin + 1 : 0;
-    const mc = this.resolveMc();
-    // 版本：<=26.1 走 pre(1.18~26.1)，否则 sulfur(26.2+)，与溶洞页的两个入口一致。
-    const preMc = this.riverVersions.find((v) => v.label === '26.1')?.mc;
-    const uiVersion = mc != null && preMc != null && mc <= preMc ? 'pre' : 'sulfur';
     this.onNavigate('LowYDripstoneCave');
     this.pendingCave = {
-      uiVersion,
+      uiVersion: this.uiVersion,
       minX: Number(this.minX.value),
       maxX: Number(this.maxX.value),
       minZ: Number(this.minZ.value),

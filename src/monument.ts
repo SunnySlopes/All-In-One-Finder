@@ -93,7 +93,9 @@ export class MonumentPanel {
         <div id="m-seed-block"></div>
         <div class="grid">
           <label data-i18n="common.search.version"></label>
-          <select id="m-version" disabled><option>1.18~26.3</option></select>
+          <select id="m-version" disabled data-no-persist>
+            <option value="1.18+" selected>1.18+</option>
+          </select>
           <label data-i18n="common.search.threads"></label><input id="m-threads" type="number" min="1" max="256" value="8" />
           <label data-i18n="common.search.minX"></label><input id="m-minx" type="number" value="-65536" />
           <label data-i18n="common.search.maxX"></label><input id="m-maxx" type="number" value="65535" />
@@ -244,8 +246,18 @@ export class MonumentPanel {
     applyI18n(host);
   }
 
+  /** 神殿仅一档 1.18+；会话里旧标签（如 1.18~26.3）会对不上 option 导致空白。 */
+  private syncVersionSelect(): void {
+    const select = this.root.querySelector<HTMLSelectElement>('#m-version');
+    if (!select) return;
+    select.innerHTML = '<option value="1.18+" selected>1.18+</option>';
+    select.value = '1.18+';
+    select.disabled = true;
+  }
+
   private render(): void {
     this.seedModeSelect.value = this.seedMode;
+    this.syncVersionSelect();
     this.renderSeedBlock();
 
     const borderButton = this.root.querySelector<HTMLButtonElement>('#m-border');
@@ -325,6 +337,8 @@ export class MonumentPanel {
     this.footer.querySelector('#m-stop')?.addEventListener('click', () => void this.stop());
     applyI18n(this.root);
     applyRunLock(this.root, this.running, this.paused);
+    // applyRunLock 解锁时可能清掉原生 disabled，唯一档位下拉需保持不可改。
+    this.syncVersionSelect();
     if (this.lastStatus) this.paintStatus(this.lastStatus);
     initProgressCard(this.footer, 'm');
   }

@@ -6,6 +6,7 @@ import { escapeAttr, formatDuration, messageOf, applyRunLock, RunTimer, applyFor
 import type { ResultsColumn } from './results';
 import { isOtherSearcherRunning } from './run-lock';
 import { pickSeedListFile } from './search-seeds';
+import { geodeEngineFromMap, geodeJumpMc } from './version-tiers';
 
 type SeedMode = 'single' | 'list';
 
@@ -48,7 +49,7 @@ const LARGE_RANGE_HALF = 32768;
 
 /** 每个引擎档位只显示一行；标签里的地图版本用于结果跳图。 */
 const VERSION_GROUPS = [
-  { engine: '26.3', map: '26.3', label: '26.3+' },
+  { engine: '26.3', map: '26.3', label: '26.3' },
   { engine: '26.2', map: '26.2', label: '1.21.9~26.2' },
   { engine: '1.21.6', map: '1.21.6', label: '1.21.5~1.21.8' },
   { engine: '1.21.4', map: '1.21.4', label: '1.21.2~1.21.4' },
@@ -66,6 +67,11 @@ function numericVersion(name: string): [number, number, number] {
 
 function versionGroup(engine: string): (typeof VERSION_GROUPS)[number] | undefined {
   return VERSION_GROUPS.find((group) => group.engine === engine);
+}
+
+/** Jump target for a geode result; undefined keeps the current map version. */
+export function geodeMapVersion(engine: string, mapTarget: string, current: string): string | undefined {
+  return geodeJumpMc(engine, current, mapTarget);
 }
 
 /** 1.21.5 起活动规则改为“玩家区块 + 模拟距离方形”。 */
@@ -314,6 +320,14 @@ export class GeodePanel {
     this.versions = versions;
     this.populateVersions();
     this.render();
+  }
+
+  syncVersionFromMap(mapName: string): void {
+    const engine = geodeEngineFromMap(mapName);
+    if (VERSION_GROUPS.some((group) => group.engine === engine)) {
+      this.version.value = engine;
+      this.applyActivity();
+    }
   }
 
   refresh(): void {

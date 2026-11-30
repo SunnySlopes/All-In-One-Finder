@@ -5,6 +5,7 @@ import { applyForm, applyRunLock, captureForm, RunTimer, escapeAttr, formatDurat
 import type { ResultsColumn } from './results';
 import { isOtherSearcherRunning } from './run-lock';
 import { pickSeedListFile } from './search-seeds';
+import { slimeLikeFromWitchGroup, slimeLikeJumpMc, slimeLikeTierFromMap, witchGroupFromSlimeLike } from './version-tiers';
 
 export type WitchVersionGroup = 0 | 1 | 2;
 
@@ -20,16 +21,14 @@ const WORLD_COORD = 30000000;
 const MAX_Y_OPTIONS = [0, -10, -20, -30, -40, -50, -54];
 
 const VERSION_OPTIONS: { value: string; label: string }[] = [
-  { value: '0', label: '1.18.x' },
-  { value: '1', label: '1.19.x~26.1' },
+  { value: '0', label: '1.18' },
+  { value: '1', label: '1.19~26.1' },
   { value: '2', label: '26.2+' },
 ];
 
-/** 点击结果时地图应切换到的版本名；与搜索器的三个版本档一致。 */
-export function witchMapVersion(group: WitchVersionGroup): string {
-  if (group === 0) return '1.18';
-  if (group === 1) return '26.1';
-  return '26.3';
+/** 点击结果时地图应切换到的版本名；范围内则返回 undefined 表示不改版本。 */
+export function witchMapVersion(group: WitchVersionGroup, current: string): string | undefined {
+  return slimeLikeJumpMc(slimeLikeFromWitchGroup(group), current);
 }
 
 function groupOf(value: string): WitchVersionGroup {
@@ -188,6 +187,11 @@ export class WitchPanel {
 
   load(): void {
     this.render();
+  }
+
+  syncVersionFromMap(mapName: string): void {
+    this.versionGroup = witchGroupFromSlimeLike(slimeLikeTierFromMap(mapName));
+    this.version.value = String(this.versionGroup);
   }
 
   refresh(): void {

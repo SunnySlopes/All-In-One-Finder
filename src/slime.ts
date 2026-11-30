@@ -5,6 +5,7 @@ import { applyForm, applyRunLock, captureForm, RunTimer, paintProgressCard, init
 import type { ResultsColumn } from './results';
 import { isOtherSearcherRunning } from './run-lock';
 import { pickSeedListFile } from './search-seeds';
+import { slimeLikeJumpMc, slimeLikeTierFromMap } from './version-tiers';
 
 export type SlimeVersionGroup = '1.18' | 'middle' | 'modern';
 type SeedMode = 'single' | 'list';
@@ -29,11 +30,9 @@ function versionRule(group: SlimeVersionGroup): number {
   return 2;
 }
 
-/** 点击结果时地图应切换到的版本名；与搜索器的三个版本档一致。 */
-export function slimeMapVersion(group: SlimeVersionGroup): string {
-  if (group === '1.18') return '1.18';
-  if (group === 'middle') return '26.1';
-  return '26.3';
+/** 点击结果时地图应切换到的版本名；范围内则返回 undefined 表示不改版本。 */
+export function slimeMapVersion(group: SlimeVersionGroup, current: string): string | undefined {
+  return slimeLikeJumpMc(group, current);
 }
 
 function resolveMc(group: SlimeVersionGroup, versions: McVersion[]): number | null {
@@ -208,6 +207,11 @@ export class SlimePanel {
     this.versions = versions;
     this.applySquare();
     this.render();
+  }
+
+  syncVersionFromMap(mapName: string): void {
+    this.versionGroup = slimeLikeTierFromMap(mapName);
+    this.version.value = this.versionGroup;
   }
 
   refresh(): void {
