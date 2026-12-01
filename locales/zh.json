@@ -1,7 +1,8 @@
 {
   "common": {
     "app": {
-      "title": "定种多功能搜索器 {version}"
+      "title": "定种多功能搜索器 {version}",
+      "secondarySessionWarning": "已经打开其他实例，该实例将不会写入session文件"
     },
     "menu": {
       "language": "语言"
@@ -136,8 +137,12 @@
       "endMarkers": "末地",
       "grid": "坐标网格",
       "terrain": "展示地形",
-      "terrainHint": "只在 1:1 绘制真实地表高度（含露天奶酪洞穴绘制）",
-      "terrainLegend": "已绘制真实地表高度（含露天奶酪洞穴绘制）",
+      "terrainHint": "只在 1:1 绘制真实地表高度（含奶酪洞穴与峡谷；采样 Y 可切片下探）",
+      "terrainHintNether": "只在 1:1 绘制下界真实地形高度（群系底色 + 起伏；默认 Y=64 切片）",
+      "terrainHintEnd": "只在 1:1 绘制末地真实地形高度（双色无群系；默认 Y=128，Y≥75 完整地表，更低则切片）",
+      "terrainLegend": "已绘制真实地表高度（含奶酪洞穴与峡谷）",
+      "terrainLegendNether": "已绘制下界真实地形高度（群系 + 起伏）",
+      "terrainLegendEnd": "已绘制末地真实地形高度（双色固体/虚空）",
       "heightY": "Y={y}",
       "floodY": "floodY={y}",
       "lavaY": "岩浆={y}",
@@ -684,6 +689,7 @@
     "pausingEta": "暂停中：等待当前工作单元到检查点",
     "phase": {
       "scan": "扫描",
+      "stone": "上界裁剪",
       "simulate": "模拟",
       "rank": "排名",
       "verify": "精确复核",

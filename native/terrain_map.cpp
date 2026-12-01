@@ -9,10 +9,12 @@
  *            the same postProcess/slide steps as vanilla, i.e. the plain
  *            surface with no cave carving. Hill shading is painted over the
  *            existing biome colours (no contour or boundary lines).
- *   layer 2  the same idea but from the full `final_density` field, where
- *            noise caves do carve the surface, plus the surface openings of
- *            cheese caves classified as dry / water / lava by a small
- *            self-contained aquifer implementation (see `Aquifer` below).
+ *   layer 2  sampleY-dependent bands:
+ *            - y >= 256: cubiomes surface caves (same as 1.2.3)
+ *            - 64 <= y < 256: cubiomes surface first; loots only where real
+ *              surface is above the cut (mid-air / mountain slice)
+ *            - y < 64: full loots underground slice (noise caves + carvers;
+ *              scans stop at solid or fluid)
  *
  * Columns whose topmost solid block is below the lava level (-54) are painted
  * flat lava: vanilla floods everything under that level, and columns where
@@ -40,6 +42,7 @@
 #include "cubiomes/rng.h"
 #include "cubiomes/terrainnoise.h"
 #include "cubiomes/util.h"
+#include "loots/worldgen.h"
 
 #include <algorithm>
 #include <atomic>
@@ -461,7 +464,8 @@ void paintShaded(TileImage &out, const std::vector<int> &biomes, const std::vect
  * `final_density` field instead, reusing the same corner columns for a 4x4x8
  * air grid, a sky flood fill and the cheese-cave opening mask.
  */
-void buildTerrainTile(TerrainWorker &worker, const TileSpec &tile, int blockY, bool withCaves, TileImage &out)
+void buildTerrainTile(TerrainWorker &worker, const TileSpec &tile, int blockY, bool withCaves,
+                      TileImage &out, std::vector<int16_t> *realTopsOut = nullptr)
 {
     TerrainNoise *tn = worker.tn.get();
     const int sx = tile.sx;
@@ -776,6 +780,8 @@ void buildTerrainTile(TerrainWorker &worker, const TileSpec &tile, int blockY, b
         break;
     }
 
+    if (realTopsOut) *realTopsOut = worker.height;
+
     std::vector<uint8_t> lavaSea;
     if (clampToSampleY) {
         lavaSea.resize(worker.height.size());
@@ -794,9 +800,357 @@ void buildTerrainTile(TerrainWorker &worker, const TileSpec &tile, int blockY, b
     }
 }
 
+/**
+ * Full loots underground slice (y < 64): every column uses worldgen display
+ * height + opening mask (solid/fluid early-stop inside loots).
+ */
+void buildTerrainTileLootsFull(TerrainWorker &worker, const TileSpec &tile, int blockY, int mc,
+                               uint64_t seed, TileImage &out)
+{
+    const int sx = tile.sx;
+    const int sz = tile.sz;
+    const int cellW = sx / kCellSize;
+    const int cellH = sz / kCellSize;
+    const int blockX0 = tile.x * tile.scale;
+    const int blockZ0 = tile.z * tile.scale;
+    const size_t cells = static_cast<size_t>(cellW) * cellH;
+
+    if (!genTileBiomes(&worker.gen, tile, blockY, worker.biomes)) {
+        out.rgba.assign(static_cast<size_t>(sx) * sz * 4, 0);
+        return;
+    }
+
+    worker.height.assign(static_cast<size_t>(sx) * sz, -64);
+    std::vector<uint8_t> lavaSea(static_cast<size_t>(sx) * sz, 0);
+    out.cave.assign(cells, 0);
+    out.floodY.assign(cells, static_cast<int16_t>(kNoFluidY));
+
+    loots::worldBuildTerrainCaveTile(mc, seed, blockX0, blockZ0, sx, sz, blockY, kCellSize,
+                                     worker.height.data(), lavaSea.data(), out.cave.data(),
+                                     out.floodY.data());
+
+    out.height.assign(worker.height.begin(), worker.height.end());
+    paintShaded(out, worker.biomes, worker.height, sx, sz, kShadeGain, &lavaSea);
+}
+
+/**
+ * Mid-Y cave layer (64 <= y < 256): cubiomes surface first, loots only where
+ * the real surface sits above the cutting plane (cut goes through terrain).
+ */
+void buildTerrainTileHybridCaves(TerrainWorker &worker, const TileSpec &tile, int blockY, int mc,
+                                 uint64_t seed, TileImage &out)
+{
+    const int sx = tile.sx;
+    const int sz = tile.sz;
+    const int cellW = sx / kCellSize;
+    const int cellH = sz / kCellSize;
+    const int blockX0 = tile.x * tile.scale;
+    const int blockZ0 = tile.z * tile.scale;
+
+    std::vector<int16_t> realTops;
+    buildTerrainTile(worker, tile, blockY, true, out, &realTops);
+
+    // Columns whose surface is at/below the cut are already correct (open air
+    // above ground). Only mountains / high ground need a loots slice.
+    std::vector<uint8_t> needLoots(static_cast<size_t>(sx) * sz, 0);
+    size_t lootsCols = 0;
+    for (size_t i = 0; i < realTops.size(); ++i) {
+        if (realTops[i] > blockY) {
+            needLoots[i] = 1;
+            ++lootsCols;
+        }
+    }
+    if (lootsCols == 0) return;
+
+    std::vector<uint8_t> lavaSea(static_cast<size_t>(sx) * sz, 0);
+    for (size_t i = 0; i < realTops.size(); ++i)
+        lavaSea[i] = realTops[i] <= kLavaTopBlock ? 1 : 0;
+
+    for (int iz = 0; iz < sz; ++iz) {
+        for (int ix = 0; ix < sx; ++ix) {
+            const size_t idx = static_cast<size_t>(iz) * sx + ix;
+            if (!needLoots[idx]) continue;
+            const int wx = blockX0 + ix;
+            const int wz = blockZ0 + iz;
+            const int h = loots::worldSliceDisplayHeight(mc, seed, wx, wz, blockY);
+            worker.height[idx] = static_cast<int16_t>(h);
+            out.height[idx] = static_cast<int16_t>(h);
+            // Smart lava: display floor above lava top ⇒ not a lava-sea column.
+            if (h > kLavaTopBlock) lavaSea[idx] = 0;
+            else lavaSea[idx] = 1;
+        }
+    }
+
+    // Refresh shading with mixed heights.
+    paintShaded(out, worker.biomes, worker.height, sx, sz, kShadeGain, &lavaSea);
+
+    // Reclassify cave openings on 4×4 cells that touch a loots column.
+    const size_t cells = static_cast<size_t>(cellW) * cellH;
+    if (out.cave.size() != cells) {
+        out.cave.assign(cells, 0);
+        out.floodY.assign(cells, static_cast<int16_t>(kNoFluidY));
+    }
+    for (int cj = 0; cj < cellH; ++cj) {
+        for (int ci = 0; ci < cellW; ++ci) {
+            bool any = false;
+            for (int dz = 0; dz < kCellSize && !any; ++dz) {
+                for (int dx = 0; dx < kCellSize; ++dx) {
+                    const int ix = ci * kCellSize + dx;
+                    const int iz = cj * kCellSize + dz;
+                    if (ix < sx && iz < sz &&
+                        needLoots[static_cast<size_t>(iz) * sx + ix]) {
+                        any = true;
+                        break;
+                    }
+                }
+            }
+            if (!any) continue;
+
+            const size_t cellIndex = static_cast<size_t>(cj) * cellW + ci;
+            const int wx = blockX0 + ci * kCellSize + kCellSize / 2;
+            const int wz = blockZ0 + cj * kCellSize + kCellSize / 2;
+            const int ix = std::min(sx - 1, ci * kCellSize + kCellSize / 2);
+            const int iz = std::min(sz - 1, cj * kCellSize + kCellSize / 2);
+            const int displayH = worker.height[static_cast<size_t>(iz) * sx + ix];
+            const int cutY = blockY;
+            out.cave[cellIndex] = 0;
+            out.floodY[cellIndex] = static_cast<int16_t>(kNoFluidY);
+
+            // Slice opening: cut plane air and a floor below the cut.
+            if (displayH >= cutY) continue;
+            if (loots::worldSolid(mc, seed, wx, cutY, wz)) continue;
+
+            int fluidType = 0;
+            int fluidY = kNoFluidY;
+            const int yHi = std::min(cutY, displayH + 16);
+            for (int y = std::max(displayH + 1, -64); y <= yHi && y <= 319; ++y) {
+                if (loots::worldSolid(mc, seed, wx, y, wz)) continue;
+                const int ft = loots::worldFluidType(mc, seed, wx, y, wz);
+                if (ft != 0) {
+                    fluidType = ft;
+                    fluidY = y;
+                    break;
+                }
+            }
+            if (fluidType == 2) {
+                out.cave[cellIndex] = 3;
+                out.floodY[cellIndex] = static_cast<int16_t>(fluidY);
+            } else if (fluidType == 1) {
+                out.cave[cellIndex] = 2;
+                out.floodY[cellIndex] = static_cast<int16_t>(fluidY);
+            } else {
+                out.cave[cellIndex] = 1;
+            }
+        }
+    }
+}
+
+/**
+ * Nether/End hill shading helper: void neighbours use the centre height so a
+ * void/solid edge does not explode the light term.
+ */
+inline int shadeHeight(const std::vector<int16_t> &height, size_t index, int self, int voidSentinel)
+{
+    const int h = height[index];
+    return h <= voidSentinel ? self : h;
+}
+
+/**
+ * End (and shared void) two-tone paint: solid base colour × hill shading, or a
+ * flat void colour when the column has no solid at/below the sample cut.
+ */
+void paintTwoTone(TileImage &out, const std::vector<int16_t> &height, int sx, int sz, float gain,
+                  uint8_t solidR, uint8_t solidG, uint8_t solidB, uint8_t voidR, uint8_t voidG,
+                  uint8_t voidB, int voidSentinel)
+{
+    out.rgba.assign(static_cast<size_t>(sx) * sz * 4, 0);
+    for (int iz = 0; iz < sz; iz++) {
+        const int zPrev = iz > 0 ? iz - 1 : iz;
+        const int zNext = iz + 1 < sz ? iz + 1 : iz;
+        for (int ix = 0; ix < sx; ix++) {
+            const int xPrev = ix > 0 ? ix - 1 : ix;
+            const int xNext = ix + 1 < sx ? ix + 1 : ix;
+            const size_t index = static_cast<size_t>(iz) * sx + ix;
+            const int h = height[index];
+            if (h <= voidSentinel) {
+                out.rgba[index * 4] = voidR;
+                out.rgba[index * 4 + 1] = voidG;
+                out.rgba[index * 4 + 2] = voidB;
+                out.rgba[index * 4 + 3] = 255;
+                continue;
+            }
+            const int left = shadeHeight(height, static_cast<size_t>(iz) * sx + xPrev, h, voidSentinel);
+            const int up = shadeHeight(height, static_cast<size_t>(zPrev) * sx + ix, h, voidSentinel);
+            const int right = shadeHeight(height, static_cast<size_t>(iz) * sx + xNext, h, voidSentinel);
+            const int down = shadeHeight(height, static_cast<size_t>(zNext) * sx + ix, h, voidSentinel);
+            const double d0 = static_cast<double>(left) + static_cast<double>(up);
+            const double d1 = static_cast<double>(right) + static_cast<double>(down);
+            float light = static_cast<float>(1.0 + (d1 - d0) * gain);
+            light = std::min(kShadeMax, std::max(kShadeMin, light));
+            out.rgba[index * 4] = static_cast<uint8_t>(std::min(255.0f, solidR * light));
+            out.rgba[index * 4 + 1] = static_cast<uint8_t>(std::min(255.0f, solidG * light));
+            out.rgba[index * 4 + 2] = static_cast<uint8_t>(std::min(255.0f, solidB * light));
+            out.rgba[index * 4 + 3] = 255;
+        }
+    }
+}
+
+/**
+ * Nether terrain paint: biome colours × hill shading; void columns use a flat
+ * void colour. Overworld lava-sea logic is intentionally skipped.
+ */
+void paintNetherShaded(TileImage &out, const std::vector<int> &biomes, const std::vector<int16_t> &height,
+                       int sx, int sz, float gain, int voidSentinel, uint8_t voidR, uint8_t voidG,
+                       uint8_t voidB)
+{
+    out.rgba.assign(static_cast<size_t>(sx) * sz * 4, 0);
+    for (int iz = 0; iz < sz; iz++) {
+        const int zPrev = iz > 0 ? iz - 1 : iz;
+        const int zNext = iz + 1 < sz ? iz + 1 : iz;
+        for (int ix = 0; ix < sx; ix++) {
+            const int xPrev = ix > 0 ? ix - 1 : ix;
+            const int xNext = ix + 1 < sx ? ix + 1 : ix;
+            const size_t index = static_cast<size_t>(iz) * sx + ix;
+            const int h = height[index];
+            if (h <= voidSentinel) {
+                out.rgba[index * 4] = voidR;
+                out.rgba[index * 4 + 1] = voidG;
+                out.rgba[index * 4 + 2] = voidB;
+                out.rgba[index * 4 + 3] = 255;
+                continue;
+            }
+            const int left = shadeHeight(height, static_cast<size_t>(iz) * sx + xPrev, h, voidSentinel);
+            const int up = shadeHeight(height, static_cast<size_t>(zPrev) * sx + ix, h, voidSentinel);
+            const int right = shadeHeight(height, static_cast<size_t>(iz) * sx + xNext, h, voidSentinel);
+            const int down = shadeHeight(height, static_cast<size_t>(zNext) * sx + ix, h, voidSentinel);
+            const double d0 = static_cast<double>(left) + static_cast<double>(up);
+            const double d1 = static_cast<double>(right) + static_cast<double>(down);
+            float light = static_cast<float>(1.0 + (d1 - d0) * gain);
+            light = std::min(kShadeMax, std::max(kShadeMin, light));
+            unsigned char r = 0, g = 0, b = 0;
+            biomeDisplayColor(biomes[index], r, g, b);
+            out.rgba[index * 4] = static_cast<uint8_t>(std::min(255.0f, r * light));
+            out.rgba[index * 4 + 1] = static_cast<uint8_t>(std::min(255.0f, g * light));
+            out.rgba[index * 4 + 2] = static_cast<uint8_t>(std::min(255.0f, b * light));
+            out.rgba[index * 4 + 3] = 255;
+        }
+    }
+}
+
+/**
+ * Cubiomes density relief for Nether / End (layer 1). Does not use loots.
+ *
+ * Slice mode caps the noise column at sampleY so the displayed height is the
+ * topmost solid at or below that Y. End sampleY >= 75 uses a full column.
+ */
+void buildDimTerrainTile(TerrainWorker &worker, const TileSpec &tile, int blockY, int dim, int mc,
+                         TileImage &out)
+{
+    TerrainNoise *tn = worker.tn.get();
+    const int sx = tile.sx;
+    const int sz = tile.sz;
+    constexpr int kVoidSentinel = -1;
+    constexpr int kEndFullY = 75;
+    constexpr int kNetherFullColYMax = 16; // y 0..128, cellH 8
+    constexpr int kEndFullColYMax = 32;    // cubiomes full End column size 33
+
+    // End two-tone from live colormap: midlands = solid, small islands = empty.
+    // Nether still uses the_void for empty columns.
+    unsigned char voidR = 0, voidG = 0, voidB = 0;
+    unsigned char endSolidR = 0, endSolidG = 0, endSolidB = 0;
+    unsigned char endEmptyR = 0, endEmptyG = 0, endEmptyB = 0;
+    biomeDisplayColor(the_void, voidR, voidG, voidB);
+    biomeDisplayColor(end_midlands, endSolidR, endSolidG, endSolidB);
+    biomeDisplayColor(small_end_islands, endEmptyR, endEmptyG, endEmptyB);
+
+    const bool isEnd = dim == DIM_END;
+    const int cellW = isEnd ? 8 : 4;
+    const int cellH = isEnd ? 4 : 8;
+    const int worldMinY = 0;
+    const int fullColYMax = isEnd ? kEndFullColYMax : kNetherFullColYMax;
+    const bool fullSurface = isEnd && blockY >= kEndFullY;
+
+    if (!tn || sx < cellW || sz < cellW || sx % cellW != 0 || sz % cellW != 0) {
+        out.rgba.assign(static_cast<size_t>(std::max(sx, 0)) * static_cast<size_t>(std::max(sz, 0)) * 4, 0);
+        return;
+    }
+
+    int sampleY = blockY;
+    if (sampleY < worldMinY) sampleY = worldMinY;
+    if (!isEnd && sampleY > 127) sampleY = 127;
+    if (isEnd && sampleY > 255) sampleY = 255;
+
+    // Nether always needs biomes for paint; End skips biome colours.
+    if (!isEnd && !genTileBiomes(&worker.gen, tile, sampleY, worker.biomes)) {
+        out.rgba.assign(static_cast<size_t>(sx) * sz * 4, 0);
+        return;
+    }
+
+    const int blockX0 = tile.x * tile.scale;
+    const int blockZ0 = tile.z * tile.scale;
+    const int cellX0 = floordiv(blockX0, cellW);
+    const int cellZ0 = floordiv(blockZ0, cellW);
+    const int cornersX = floordiv(blockX0 + sx - 1, cellW) - cellX0 + 2;
+    const int cornersZ = floordiv(blockZ0 + sz - 1, cellW) - cellZ0 + 2;
+
+    int colYMax = fullSurface ? fullColYMax : floordiv(sampleY, cellH) + 1;
+    if (colYMax < 1) colYMax = 1;
+    if (colYMax > fullColYMax) colYMax = fullColYMax;
+    const int colYMin = 0;
+    const int rows = colYMax - colYMin + 1;
+
+    worker.corner.assign(static_cast<size_t>(cornersX) * cornersZ * rows, 0.0);
+    for (int j = 0; j < cornersZ; j++) {
+        for (int i = 0; i < cornersX; i++) {
+            double *column = worker.corner.data()
+                + (static_cast<size_t>(j) * cornersX + i) * rows;
+            sampleNoiseColumn(tn, cellX0 + i, cellZ0 + j, colYMin, colYMax, column);
+        }
+    }
+
+    const int interp = mc >= MC_1_18 ? INTERP_1_18 : INTERP_PRE_1_18;
+    worker.height.assign(static_cast<size_t>(sx) * sz, static_cast<int16_t>(kVoidSentinel));
+    for (int iz = 0; iz < sz; iz++) {
+        const int bz = blockZ0 + iz;
+        const int cz = floordiv(bz, cellW) - cellZ0;
+        const double percentZ = (bz - (cellZ0 + cz) * cellW) / static_cast<double>(cellW);
+        for (int ix = 0; ix < sx; ix++) {
+            const int bx = blockX0 + ix;
+            const int cx = floordiv(bx, cellW) - cellX0;
+            const double percentX = (bx - (cellX0 + cx) * cellW) / static_cast<double>(cellW);
+            auto columnAt = [&](int di, int dj) {
+                return worker.corner.data()
+                    + (static_cast<size_t>(cz + dj) * cornersX + (cx + di)) * rows;
+            };
+            const int above = generateColumn(nullptr, columnAt(0, 0), columnAt(0, 1),
+                                             columnAt(1, 0), columnAt(1, 1), colYMin, colYMax,
+                                             cellH, percentX, percentZ, interp, worldMinY, 1);
+            int16_t top = static_cast<int16_t>(kVoidSentinel);
+            if (above > worldMinY) {
+                top = static_cast<int16_t>(above - 1);
+                if (!fullSurface && top > sampleY) top = static_cast<int16_t>(sampleY);
+            }
+            worker.height[static_cast<size_t>(iz) * sx + ix] = top;
+        }
+    }
+
+    out.height.assign(worker.height.begin(), worker.height.end());
+    out.cave.clear();
+    out.floodY.clear();
+    if (isEnd) {
+        paintTwoTone(out, worker.height, sx, sz, kShadeGain, endSolidR, endSolidG, endSolidB,
+                     endEmptyR, endEmptyG, endEmptyB, kVoidSentinel);
+    } else {
+        paintNetherShaded(out, worker.biomes, worker.height, sx, sz, kShadeGain, kVoidSentinel,
+                          voidR, voidG, voidB);
+    }
+}
+
 bool terrainSupported(int mc, int dim)
 {
-    return dim == DIM_OVERWORLD && mc >= MC_1_18;
+    if (dim == DIM_OVERWORLD) return mc >= MC_1_18;
+    if (dim == DIM_NETHER || dim == DIM_END) return true;
+    return false;
 }
 
 void fillFallback(TileImage &out, const std::vector<int> &biomes, int sx, int sz, int layer, int scale)
@@ -837,11 +1191,12 @@ void renderTerrainTiles(int mc, uint64_t seed, int dim, uint32_t flags, int bloc
         setupGenerator(&worker.gen, mc, flags);
         applySeed(&worker.gen, dim, seed);
         const bool buildTerrain = supported && layer > 0;
+        const bool dimTerrain = dim == DIM_NETHER || dim == DIM_END;
         if (buildTerrain) {
             worker.tn = std::make_unique<TerrainNoise>();
             setupTerrainNoise(worker.tn.get(), mc, flags);
-            initTerrainNoise(worker.tn.get(), seed, DIM_OVERWORLD);
-            if (layer == MAP_LAYER_TERRAIN_CAVES) {
+            initTerrainNoise(worker.tn.get(), seed, dim);
+            if (!dimTerrain && layer == MAP_LAYER_TERRAIN_CAVES) {
                 worker.aquifer = std::make_unique<Aquifer>();
                 if (!worker.aquifer->init(mc, seed, worker.tn.get())) worker.aquifer.reset();
             }
@@ -851,8 +1206,9 @@ void renderTerrainTiles(int mc, uint64_t seed, int dim, uint32_t flags, int bloc
             if (index >= tiles.size()) break;
             const TileSpec &tile = tiles[index];
             TileImage &image = out[index];
-            if (!buildTerrain || tile.sx < kCellSize || tile.sz < kCellSize
-                || tile.sx % kCellSize != 0 || tile.sz % kCellSize != 0
+            const int minCell = dimTerrain ? (dim == DIM_END ? 8 : 4) : kCellSize;
+            if (!buildTerrain || tile.sx < minCell || tile.sz < minCell
+                || tile.sx % minCell != 0 || tile.sz % minCell != 0
                 || tile.sx > 1024 || tile.sz > 1024) {
                 std::vector<int> biomes;
                 if (genTileBiomes(&worker.gen, tile, blockY, biomes)) {
@@ -863,9 +1219,22 @@ void renderTerrainTiles(int mc, uint64_t seed, int dim, uint32_t flags, int bloc
                 }
                 continue;
             }
-            const bool withCaves = layer == MAP_LAYER_TERRAIN_CAVES && tile.scale == 1;
             if (tile.scale == 1) {
-                buildTerrainTile(worker, tile, blockY, withCaves, image);
+                if (dimTerrain) {
+                    buildDimTerrainTile(worker, tile, blockY, dim, mc, image);
+                } else if (layer == MAP_LAYER_TERRAIN_CAVES) {
+                    // y >= 256      : cubiomes surface caves (1.2.3)
+                    // 64 <= y < 256 : hybrid (surface first, loots on high columns)
+                    // y < 64        : full loots underground slice
+                    if (blockY >= 256)
+                        buildTerrainTile(worker, tile, blockY, true, image);
+                    else if (blockY >= 64)
+                        buildTerrainTileHybridCaves(worker, tile, blockY, mc, seed, image);
+                    else
+                        buildTerrainTileLootsFull(worker, tile, blockY, mc, seed, image);
+                } else {
+                    buildTerrainTile(worker, tile, blockY, false, image);
+                }
             } else {
                 // Only 1:1 uses the density field; every other zoom level stays
                 // on the plain biome map (no approximate relief).

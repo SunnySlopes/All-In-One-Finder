@@ -335,6 +335,17 @@ cases.terrain = {
   // 1:4 never renders terrain: no height payload, and layer 2 degenerates to no mask.
   layer1Scale4: await terrainCase({ mc, seed: '123', layer: 1, tiles: [{ scale: 4, x: -16, z: -16 }] }),
   layer2Scale4: await terrainCase({ mc, seed: '123', layer: 2, tiles: [{ scale: 4, x: -16, z: -16 }] }),
+  // loots slice: sample Y cuts through underground cavities (protocol + hash pin).
+  layer2SliceY0: await terrainCase(
+    {
+      mc,
+      seed: '123',
+      layer: 2,
+      y: 0,
+      tiles: [{ scale: 1, x: -64, z: -64 }],
+    },
+    true,
+  ),
 };
 
 cases.lowySingle = await runSearch(

@@ -499,8 +499,8 @@ function clampZoom(value: number): number {
 }
 
 function defaultYForDim(dim: number): number {
-  if (dim === -1) return 64; // nether
-  if (dim === 1) return 64; // end
+  if (dim === -1) return 64; // nether slice default
+  if (dim === 1) return 128; // end: default above full-surface threshold (Y>=75)
   return 256; // overworld surface-ish
 }
 
@@ -679,6 +679,8 @@ export class MapView {
   private terrainRow!: HTMLElement;
   private layerHint!: HTMLElement;
   private currentLayer: MapLayer = 0;
+  /** Last biome-highlight fingerprint; `\0` = never set (native default = none). */
+  private biomeHighlightKey = '\0';
   private terrainFailed = false;
   private icons = new Map<string, HTMLImageElement>();
   private slimeCanvas: HTMLCanvasElement | null = null;
@@ -1168,16 +1170,17 @@ export class MapView {
   }
 
   /**
-   * Native layer for a zoom level. The terrain toggle is a single feature:
-   * relief plus the cheese cave openings and the lava sea. Only 1:1 renders
-   * terrain; coarser levels silently fall back to the biome map while the
-   * checkbox state is kept.
+   * Native layer for a zoom level. Only 1:1 renders terrain; coarser levels
+   * silently fall back to the biome map while the checkbox state is kept.
+   * Overworld uses loots caves (layer 2); Nether/End use cubiomes density (1).
    */
   private terrainLayerFor(scale: number): MapLayer {
     if (!this.terrain.checked || this.terrainFailed) return 0;
-    if (Number(this.dimension.value) !== 0) return 0;
     if (scale !== TERRAIN_SCALE) return 0;
-    return 2;
+    const dim = Number(this.dimension.value);
+    if (dim === 0) return 2;
+    if (dim === -1 || dim === 1) return 1;
+    return 0;
   }
 
   /**
@@ -1231,11 +1234,11 @@ export class MapView {
    * sync. Called from every place that can change the effective layer.
    */
   private syncLayerControls(): void {
-    const overworld = Number(this.dimension.value) === 0;
+    const dim = Number(this.dimension.value);
     const scale = this.activeScale();
-    // Terrain is a 1:1-only overlay: keep the checkbox out of the UI at coarser
-    // zooms (and outside the overworld) instead of leaving a dead toggle visible.
-    this.terrainRow.hidden = !overworld || scale !== TERRAIN_SCALE;
+    // Terrain is a 1:1-only overlay for overworld / nether / end.
+    const terrainDim = dim === 0 || dim === -1 || dim === 1;
+    this.terrainRow.hidden = !terrainDim || scale !== TERRAIN_SCALE;
     // Hide the loot row at 1:16 and coarser so zoomed-out maps stay readable.
     const lootOk = this.lootUiAllowed();
     const wasLootHidden = this.lootRowBox.hidden;
@@ -1245,10 +1248,22 @@ export class MapView {
       this.monumentSponge.clear();
     }
     this.syncYPreset();
-    this.terrain.title = t('common.map.terrainHint');
+    const hintKey =
+      dim === -1
+        ? 'common.map.terrainHintNether'
+        : dim === 1
+          ? 'common.map.terrainHintEnd'
+          : 'common.map.terrainHint';
+    this.terrain.title = t(hintKey);
 
     const layer = this.terrainLayerFor(scale);
-    const hint = layer > 0 ? t('common.map.terrainLegend') : '';
+    const legendKey =
+      dim === -1
+        ? 'common.map.terrainLegendNether'
+        : dim === 1
+          ? 'common.map.terrainLegendEnd'
+          : 'common.map.terrainLegend';
+    const hint = layer > 0 ? t(legendKey) : '';
     this.layerHint.hidden = !hint;
     this.layerHint.textContent = hint;
 
@@ -1455,9 +1470,15 @@ export class MapView {
   private state() {
     const dim = Number(this.dimension.value);
     const rawY = Number(this.y.value);
-    // Nether and End biome samples are stable around Y=64. A saved overworld Y
-    // (256 or negative cave Y) makes those dimensions come back blank.
-    const y = dim === 0 ? (Number.isFinite(rawY) ? rawY : 64) : 64;
+    // Overworld uses the sample Y as entered. Nether/End biome maps stay on Y=64
+    // for stability, but terrain mode needs the real slice / full-surface Y.
+    const terrainOn = this.terrain.checked && !this.terrainFailed;
+    let y = 64;
+    if (dim === 0) {
+      y = Number.isFinite(rawY) ? rawY : 64;
+    } else if (terrainOn && Number.isFinite(rawY)) {
+      y = rawY;
+    }
     return {
       mc: Number(this.version.value),
       seed: this.seed.value.trim() || '0',
@@ -2059,9 +2080,20 @@ export class MapView {
 
   /**
    * Dim non-listed biomes on subsequent tiles. Empty array clears highlight mode.
+   * Skips cache invalidation when the highlight set is unchanged, and when the
+   * first call is an empty set (matches the native default) so startup does not
+   * wipe tiles that were already painted with default colours.
    */
   async setBiomeHighlight(ids: number[]): Promise<void> {
+    const key = ids
+      .slice()
+      .sort((a, b) => a - b)
+      .join(',');
     await call('setBiomeHighlight', { ids });
+    if (key === this.biomeHighlightKey) return;
+    const wasUnset = this.biomeHighlightKey === '\0';
+    this.biomeHighlightKey = key;
+    if (wasUnset && key === '') return;
     this.invalidateBiomeColors();
   }
 
@@ -2596,7 +2628,11 @@ export class MapView {
       // With the sample-Y clamp active below the lava level every column is
       // synthetic, so the lava note would be wrong for all of them.
       const sampleY = Number(this.y.value);
-      if (y <= LAVA_TOP_BLOCK && sampleY > LAVA_TOP_BLOCK) {
+      if (
+        Number(this.dimension.value) === 0 &&
+        y <= LAVA_TOP_BLOCK &&
+        sampleY > LAVA_TOP_BLOCK
+      ) {
         parts.push(t('common.map.lavaY', { y: LAVA_LEVEL }));
       }
     }

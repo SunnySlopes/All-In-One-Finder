@@ -1,8 +1,10 @@
 // All-In-One Finder — WebView2 host (M2).
 //
 // Replaces Electron: window + virtual host + window.aio bridge + file dialogs +
-// session storage + menu + single instance, with the C engine in a child process
-// (aio-engine.exe --serve, length-prefixed JSON on anonymous pipes).
+// session storage + menu + primary/secondary instance handling, with the C engine
+// in a child process (aio-engine.exe --serve, length-prefixed JSON on anonymous pipes).
+// Primary owns the userBase mutex and writes session; a secondary launch is
+// read-only for session and uses a temporary WebView2 profile.
 //
 // Args: --portable-dir <dir>  --dist <dir>  --web <dir>  --dev <url>  --smoke
 // Console subsystem for now (M3 switches to WIN32 + file logging).
@@ -39,6 +41,7 @@ namespace {
 
 constexpr wchar_t kWindowClass[] = L"AioHostWindow";
 constexpr wchar_t kWindowTitle[] = L"All-In-One Finder";
+constexpr wchar_t kSecondaryTitleSuffix[] = L" [Dummy]";
 constexpr wchar_t kVirtualHost[] = L"app.local";
 
 constexpr UINT kSmokeTimer = 1;
@@ -137,6 +140,8 @@ bool g_smokeDone = false;
 int g_exitCode = 0; // normal window close exits 0; failures set an explicit code
 bool g_tempProfileTried = false; /* one retry with a profile under %TEMP% */
 bool g_closeSavePending = false;
+bool g_secondaryInstance = false; /* true when another host already owns this userBase */
+std::string g_uiLocale; /* "zh" | "en"; session locale when present, else system UI */
 
 aio::ComPtr<ICoreWebView2Environment> g_env;aio::ComPtr<ICoreWebView2Controller> g_controller;
 aio::ComPtr<ICoreWebView2> g_webview;
@@ -150,6 +155,15 @@ std::atomic<bool> g_stopping{false};
 
 std::wstring g_sessionDir;
 std::wstring g_userDataDir;
+
+std::wstring withSecondaryTitleMark(std::wstring title)
+{
+    if (!g_secondaryInstance || title.empty()) return title;
+    const std::wstring suffix = kSecondaryTitleSuffix;
+    if (title.size() >= suffix.size() && title.compare(title.size() - suffix.size(), suffix.size(), suffix) == 0)
+        return title;
+    return title + suffix;
+}
 
 
 // ---------------------------------------------------------------------------
@@ -643,6 +657,24 @@ std::wstring sessionFile(const std::wstring &name)
     return joinPath(g_sessionDir, safe + L".json");
 }
 
+std::string systemUiLocale()
+{
+    const LANGID language = GetUserDefaultUILanguage();
+    return (PRIMARYLANGID(language) == LANG_CHINESE) ? "zh" : "en";
+}
+
+/** Prefer locale saved in session/map.json (shared with the primary window); else system UI. */
+std::string resolveUiLocale()
+{
+    std::string text;
+    if (readFileBytes(sessionFile(L"map"), text))
+    {
+        const std::string locale = jsonField(text, "locale");
+        if (locale == "zh" || locale == "en") return locale;
+    }
+    return systemUiLocale();
+}
+
 // ---------------------------------------------------------------------------
 // window.aio handlers
 // ---------------------------------------------------------------------------
@@ -653,7 +685,8 @@ void handleAio(const std::string &message, long long id)
     if (g_config.verbose) { std::fwprintf(stderr, L"[aio] %hs\n", method.c_str()); std::fflush(stderr); }
     if (method == "set-title")
     {
-        const std::wstring title = b64ToWide(jsonField(message, "titleB64"));
+        // App title is localized by the page; secondary mark is a fixed "[Dummy]".
+        const std::wstring title = withSecondaryTitleMark(b64ToWide(jsonField(message, "titleB64")));
         if (!title.empty() && g_hwnd) SetWindowTextW(g_hwnd, title.c_str());
         return;
     }
@@ -717,6 +750,13 @@ void handleAio(const std::string &message, long long id)
     }
     if (method == "write-session")
     {
+        // Secondary instances must not persist session; still report success so the
+        // page does not toast a save-failed notice after the startup warning.
+        if (g_secondaryInstance)
+        {
+            replyResult(id, true);
+            return;
+        }
         const std::wstring name = b64ToWide(jsonField(message, "nameB64"));
         const std::string text = base64Decode(jsonField(message, "textB64"));
         replyResult(id, !name.empty() && writeFileBytes(sessionFile(name), text, true));
@@ -836,6 +876,11 @@ private:
 
 void saveSession(bool close)
 {
+    if (g_secondaryInstance)
+    {
+        if (close && g_hwnd) DestroyWindow(g_hwnd);
+        return;
+    }
     if (!g_webview)
     {
         if (close && g_hwnd) DestroyWindow(g_hwnd);
@@ -938,13 +983,15 @@ public:
             return S_OK;
         }
 
-        // System locale + whether a saved map session exists: read synchronously by
-        // the page before its first paint (i18n.ts reads window.aio.initialLocale).
-        const LANGID language = GetUserDefaultUILanguage();
-        const char *locale = (PRIMARYLANGID(language) == LANG_CHINESE) ? "zh" : "en";
+        // Locale + session presence: read synchronously by the page before first paint
+        // (i18n.ts reads window.aio.initialLocale). Secondary page UI still prefers the
+        // shared session locale; the secondary MessageBox uses system UI language only.
+        if (g_uiLocale != "zh" && g_uiLocale != "en")
+            g_uiLocale = g_secondaryInstance ? resolveUiLocale() : systemUiLocale();
         const bool hasSession = GetFileAttributesW(sessionFile(L"map").c_str()) != INVALID_FILE_ATTRIBUTES;
-        std::string boot = std::string("window.__AIO_BOOT__ = {\"locale\":\"") + locale +
-                           "\",\"hasSession\":" + (hasSession ? "true" : "false") + "};\n";
+        std::string boot = std::string("window.__AIO_BOOT__ = {\"locale\":\"") + g_uiLocale +
+                           "\",\"hasSession\":" + (hasSession ? "true" : "false") +
+                           ",\"secondary\":" + (g_secondaryInstance ? "true" : "false") + "};\n";
         boot += bridge;
         const std::wstring bootWide = utf8ToWide(boot);
         // The completion handler is mandatory: passing nullptr makes WebView2 skip
@@ -1049,7 +1096,7 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
         }
         else if (wParam == kSessionTimer)
         {
-            saveSession(false);
+            if (!g_secondaryInstance) saveSession(false);
         }
         return 0;
     case WM_APP_ENGINE:
@@ -1074,6 +1121,11 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
     case WM_CLOSE:
         std::fwprintf(stderr, L"[host] WM_CLOSE\n");
         std::fflush(stderr);
+        if (g_secondaryInstance)
+        {
+            DestroyWindow(hwnd);
+            return 0;
+        }
         if (!g_closeSavePending)
         {
             saveSession(true);
@@ -1301,41 +1353,56 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int)
         }
     }
 
-    // Single instance per user-data base. The WebView2 profile is now shared
-    // between launches, so two instances must not clear it at the same time.
+    // Primary owns the mutex for this user-data base and writes session. A second
+    // launch continues as a read-only secondary with a temporary WebView2 profile
+    // so it cannot clear the shared profile while the primary is running.
     std::wstring mutexName = L"Local\\AIOF_" + std::to_wstring(std::hash<std::wstring>{}(userBase));
     HANDLE mutex = CreateMutexW(nullptr, TRUE, mutexName.c_str());
     if (mutex && GetLastError() == ERROR_ALREADY_EXISTS)
     {
-        HWND existing = FindWindowW(kWindowClass, nullptr);
-        if (existing)
-        {
-            ShowWindow(existing, SW_RESTORE);
-            SetForegroundWindow(existing);
-        }
-        return 0;
+        g_secondaryInstance = true;
+        CloseHandle(mutex);
+        mutex = nullptr;
+        // Dialog language follows the Windows UI language (Chinese primary → zh, else en).
+        // It does not follow the in-app / session language toggle.
+        const bool englishDialog = systemUiLocale() == "en";
+        const wchar_t *warning = englishDialog
+            ? L"Another instance is already open. This instance will not write the session file."
+            : L"已经打开其他实例，该实例将不会写入session文件";
+        MessageBoxW(nullptr, warning, kWindowTitle, MB_OK | MB_ICONINFORMATION);
     }
 
-    // Reuse one WebView2 profile. On every launch remove the previous contents
-    // and create a fresh profile so only the current copy remains. If an old
-    // profile is temporarily locked, fall back to a per-process folder so this
-    // launch still works; the next launch will retry the cleanup.
     const std::wstring profilesRoot = joinPath(userBase, L"profiles");
-    std::error_code profileError;
-    std::filesystem::remove_all(std::filesystem::path(profilesRoot), profileError);
-    if (!profileError)
-    {
-        g_userDataDir = joinPath(profilesRoot, L"WebView2");
-    }
-    else
+    if (g_secondaryInstance)
     {
         wchar_t profileName[64] = {};
         _snwprintf_s(profileName, _countof(profileName), _TRUNCATE, L"profiles\\p%lu-%llu",
                      GetCurrentProcessId(), static_cast<unsigned long long>(GetTickCount64()));
         g_userDataDir = joinPath(userBase, std::wstring(profileName) + L"\\WebView2");
     }
+    else
+    {
+        // Reuse one WebView2 profile. On every launch remove the previous contents
+        // and create a fresh profile so only the current copy remains. If an old
+        // profile is temporarily locked, fall back to a per-process folder so this
+        // launch still works; the next launch will retry the cleanup.
+        std::error_code profileError;
+        std::filesystem::remove_all(std::filesystem::path(profilesRoot), profileError);
+        if (!profileError)
+        {
+            g_userDataDir = joinPath(profilesRoot, L"WebView2");
+        }
+        else
+        {
+            wchar_t profileName[64] = {};
+            _snwprintf_s(profileName, _countof(profileName), _TRUNCATE, L"profiles\\p%lu-%llu",
+                         GetCurrentProcessId(), static_cast<unsigned long long>(GetTickCount64()));
+            g_userDataDir = joinPath(userBase, std::wstring(profileName) + L"\\WebView2");
+        }
+    }
     ensureDir(g_userDataDir);
-    std::fwprintf(stderr, L"[host] session=%ls userdata=%ls\n", g_sessionDir.c_str(), g_userDataDir.c_str());
+    std::fwprintf(stderr, L"[host] session=%ls userdata=%ls secondary=%d\n",
+                  g_sessionDir.c_str(), g_userDataDir.c_str(), g_secondaryInstance ? 1 : 0);
     std::fflush(stderr);
 
     // The engine (trial searcher in particular) keeps checkpoint files under
@@ -1397,11 +1464,17 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int)
     const int posY = work.top + (workHeight - height) / 2;
     std::fwprintf(stderr, L"[host] window %dx%d at %d,%d\n", width, height, posX, posY);
     std::fflush(stderr);
-    g_hwnd = CreateWindowExW(0, kWindowClass, kWindowTitle, WS_OVERLAPPEDWINDOW, posX, posY, width, height,
+    const std::wstring windowTitle = withSecondaryTitleMark(kWindowTitle);
+    g_hwnd = CreateWindowExW(0, kWindowClass, windowTitle.c_str(), WS_OVERLAPPEDWINDOW, posX, posY, width, height,
                              nullptr, nullptr, windowClass.hInstance, nullptr);
     if (!g_hwnd)
     {
         stopEngine();
+        if (mutex)
+        {
+            ReleaseMutex(mutex);
+            CloseHandle(mutex);
+        }
         CoUninitialize();
         return 2;
     }
@@ -1414,7 +1487,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int)
     installMenu();
     ShowWindow(g_hwnd, SW_SHOWNORMAL);
     UpdateWindow(g_hwnd);
-    SetTimer(g_hwnd, kSessionTimer, kSessionIntervalMs, nullptr);
+    if (!g_secondaryInstance) SetTimer(g_hwnd, kSessionTimer, kSessionIntervalMs, nullptr);
     if (config.smoke) SetTimer(g_hwnd, kSmokeTimer, kSmokeTimeoutMs, nullptr);
 
     if (FAILED(g_createEnv(nullptr, g_userDataDir.c_str(), nullptr, new EnvHandler())))

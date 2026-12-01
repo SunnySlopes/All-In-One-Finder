@@ -9,6 +9,8 @@ declare global {
       initialLocale?: 'zh' | 'en';
       /** True when a saved map session file already exists. */
       hasSession: boolean;
+      /** True when this host is a read-only secondary instance. */
+      secondaryInstance?: boolean;
       setTitle(title: string): void;
       /** Keep the native window caption in step with the in-page theme. */
       setTheme(theme: 'dark' | 'light'): void;

@@ -1,7 +1,8 @@
 {
   "common": {
     "app": {
-      "title": "All-In-One Finder {version}"
+      "title": "All-In-One Finder {version}",
+      "secondarySessionWarning": "Another instance is already open. This instance will not write the session file."
     },
     "menu": {
       "language": "Language"
@@ -136,8 +137,12 @@
       "endMarkers": "End",
       "grid": "Coordinate grid",
       "terrain": "Show terrain",
-      "terrainHint": "Real terrain generation at 1:1 only (including cheese caves visible at surface)",
-      "terrainLegend": "Real terrain generation drawn (including cheese caves visible at surface)",
+      "terrainHint": "Real terrain at 1:1 only (cheese caves and canyons; sample Y slices underground)",
+      "terrainHintNether": "Nether real terrain at 1:1 only (biome colours + relief; default Y=64 slice)",
+      "terrainHintEnd": "End real terrain at 1:1 only (two-tone, no biomes; default Y=128, Y≥75 full surface, lower slices)",
+      "terrainLegend": "Real terrain drawn (including cheese caves and canyons)",
+      "terrainLegendNether": "Nether real terrain drawn (biomes + relief)",
+      "terrainLegendEnd": "End real terrain drawn (two-tone solid/void)",
       "heightY": "Y={y}",
       "floodY": "floodY={y}",
       "lavaY": "lava={y}",
@@ -684,6 +689,7 @@
     "pausingEta": "Pausing: waiting for the next checkpoint",
     "phase": {
       "scan": "Scan",
+      "stone": "Upper-bound cull",
       "simulate": "Simulate",
       "rank": "Rank",
       "verify": "Verify",

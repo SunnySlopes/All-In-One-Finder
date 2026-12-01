@@ -269,7 +269,9 @@ panel.addEventListener('input', (event) => {
 });
 
 function setWindowTitle(): void {
-  const title = t('common.app.title');
+  // Secondary mark is fixed (not i18n): language toggles only refresh the app title.
+  let title = t('common.app.title');
+  if (window.aio?.secondaryInstance) title += ' [Dummy]';
   document.title = title;
   window.aio?.setTitle(title);
 }
@@ -578,27 +580,31 @@ void Promise.all([call<McVersion[]>('versions'), call<FeatureInfo[]>('features')
     fortressSpan.load(versions);
     monumentDouble.load(versions);
     monumentMulti.load(versions);
-    void map.load(versions, features).then(async (session) => {
-      pushSeedToSingleTabs(map.getSeed());
-      // Default searcher tiers from the map; session searchers overwrite when present.
-      syncSearcherVersionsFromMap();
-      const shared = session
-        ? await resolveSharedSeed({
-            seedMode: session.seedMode === 'list' ? 'list' : 'single',
-            seedText: session.seedText || '',
-            seedListPath: session.seedListPath || '',
-          })
-        : undefined;
-      applySearcherStates(session?.searchers, shared, session?.seed || map.getSeed());
-      // 存档里带了主题/语言就沿用（跨 session 记住用户上次的选择）；
-      // 旧存档没有这些字段时保留本次启动已确定的值（本地记录或系统）。
-      adoptSessionTheme(session?.theme);
-      adoptSessionLocale(session?.locale);
-      await biomeColors.load();
-      biomeColors.applyScheme(session?.biomeGroupScheme);
-      // 搜索器条件已恢复：补写一次，完成旧 session → 去重格式的迁移。
-      if (session) map.saveNow();
-    });
+    // Push session colormap before the first tile schedule so the first paint
+    // already uses the right colours (avoids clear-then-reload flash).
+    void biomeColors.prepareNative().then(() =>
+      map.load(versions, features).then(async (session) => {
+        pushSeedToSingleTabs(map.getSeed());
+        // Default searcher tiers from the map; session searchers overwrite when present.
+        syncSearcherVersionsFromMap();
+        const shared = session
+          ? await resolveSharedSeed({
+              seedMode: session.seedMode === 'list' ? 'list' : 'single',
+              seedText: session.seedText || '',
+              seedListPath: session.seedListPath || '',
+            })
+          : undefined;
+        applySearcherStates(session?.searchers, shared, session?.seed || map.getSeed());
+        // 存档里带了主题/语言就沿用（跨 session 记住用户上次的选择）；
+        // 旧存档没有这些字段时保留本次启动已确定的值（本地记录或系统）。
+        adoptSessionTheme(session?.theme);
+        adoptSessionLocale(session?.locale);
+        await biomeColors.load();
+        biomeColors.applyScheme(session?.biomeGroupScheme);
+        // 搜索器条件已恢复：补写一次，完成旧 session → 去重格式的迁移。
+        if (session) map.saveNow();
+      }),
+    );
     applyI18n();
     map.refreshText();
     results.refresh();

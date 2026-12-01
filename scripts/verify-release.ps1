@@ -61,9 +61,9 @@ $probe = Join-Path $env:TEMP ('aio-verify-' + [guid]::NewGuid().ToString('N').Su
 Copy-Item $stage $probe -Recurse -Force
 try {
     $out = Join-Path $probe 'smoke.txt'
-    # The host keys its single-instance mutex by user-data base, so a normally
-    # running app would make this smoke copy exit immediately. Give the smoke
-    # run its own base instead of depending on the desktop being idle.
+    # The host keys its primary/secondary mutex by user-data base. A normally
+    # running app would force this smoke copy into read-only secondary mode.
+    # Give the smoke run its own base so it remains a primary writer.
     $env:AIO_SESSION_BASE = Join-Path $probe 'session-base'
     New-Item -ItemType Directory -Force -Path $env:AIO_SESSION_BASE | Out-Null
     # The host is a GUI-subsystem exe: `&` would not wait for it, so use

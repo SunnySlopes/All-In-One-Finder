@@ -11,10 +11,10 @@ A **set-seed** desktop tool for Minecraft Java Edition 1.18+: browse seed maps a
 - Enter a world seed and game version to browse **Overworld / Nether / End** biome maps
 - Supports Large Biomes, sample Y, coordinate grid, zoom, and pan
 - Overlays common structures and features (toggle by type)
-- Optional "Show terrain": **1:1 only** (one block per pixel) draws the real overworld surface with hill shading over the biome colours; 1:4 and coarser stay on the biome map. Relief, cave openings and the lava sea are one single toggle (there is no separate caves option, and no contour/boundary lines are drawn)
-- The relief comes from the full density field; lava openings that reach the surface get a translucent orange fill, while water and dry openings are not annotated
-- With a sample Y below 256 (negative values included), terrain above that height is flattened to the sample height (both the painted relief and the hovered `Y=` read the sample height); flattened columns keep their biome colour and the lava note is skipped while the sample height is below the lava level
-- Anything whose top solid block is below the lava level (y <= -55) is painted as lava (the vanilla lava sea), so deep voids show up orange; hovering reads `Y=` (cubiomes' topmost solid block, `-64` with a "theoretical" marker when no solid was found) and `lava=-54` for lava-sea columns
+- Optional "Show terrain": **1:1 only** (one block per pixel) draws the real overworld surface with hill shading over the biome colours; 1:4 and coarser stay on the biome map. Relief, cave/canyon openings and the lava sea are one single toggle (there is no separate caves option, and no contour/boundary lines are drawn)
+- The caves layer uses **loots** worldgen (noise cheese caves + carver canyons/tunnels + aquifer). When the sample cut is air, the map shows the cavity floor below. Lava openings get a translucent orange fill; water and dry openings stay in the mask but are not annotated
+- With a sample Y below 256 (negative values included), solid columns taller than the cut are flattened to the sample height; if the cut is inside a cavity, the cavity floor is shown (painted relief and hovered `Y=` use that display height). Flattened columns keep their biome colour and the lava note is skipped while the sample height is below the lava level
+- Anything whose top solid block is below the lava level (y <= -55) is painted as lava (the vanilla lava sea), so deep voids show up orange; hovering reads `Y=` (topmost solid block, `-64` with a "theoretical" marker when no solid was found) and `lava=-54` for lava-sea columns
 - Jump to coordinates; parse coordinates from `/tp` or `(x, z)` text
 - Optionally draw spawn rings (24 / 128) to help plan AFK spots
 - Export / import sessions
@@ -153,6 +153,7 @@ Notes:
 ## TODO
 
 1. Add No Slime Chunks searcher
+2. Add Dungeon searcher
 
 ## License
 

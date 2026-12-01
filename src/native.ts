@@ -366,10 +366,10 @@ export interface GeodeStatus {
   /** 本次运行被用户停止；结果已清空，全图断点仍保留。 */
   stopped: boolean;
   truncated: boolean;
-  /** 'scan' | 'simulate' | 'rank' | 'verify' | 'done' */
+  /** 'scan' | 'stone' | 'simulate' | 'rank' | 'verify' | 'done' */
   phase: string;
   phaseIndex: number;
-  /** 3 = 无复核；4 = 单种子近似候选带复核。 */
+  /** 4 = scan/stone/simulate/rank；5 = 单种子再加 verify。 */
   phaseCount: number;
   current: number;
   total: number;

@@ -84,6 +84,8 @@ export class BiomeColorPanel {
   private rows: BiomeColorRow[] = [];
   private saveTimer = 0;
   private loaded = false;
+  /** True after prepareNative() pushed the session colormap before first paint. */
+  private nativePrepared = false;
   private scheme: BiomeGroupSchemeId = DEFAULT_SCHEME;
   private highlighted = new Set<string>();
   /** Collapsed group ids (both schemes). */
@@ -170,16 +172,38 @@ export class BiomeColorPanel {
     this.refresh();
   }
 
-  async load(): Promise<void> {
+  /**
+   * Apply the saved viewer colormap to the native engine before the map paints
+   * its first tiles. Does not invalidate the map cache — call this before
+   * `map.load()` so the first `schedule(true)` already uses the right colours.
+   */
+  async prepareNative(): Promise<void> {
     try {
       const raw = await window.aio?.readSession?.(COLORMAP_NAME);
       const trimmed = raw?.trim() ?? '';
       if (looksLikeViewerColormap(trimmed)) {
-        const result = await call<{ mapped: number }>('applyBiomeColorText', { text: trimmed });
-        if ((result?.mapped ?? 0) > 0) this.map.invalidateBiomeColors();
+        await call<{ mapped: number }>('applyBiomeColorText', { text: trimmed });
       }
     } catch {
       /* keep defaults */
+    }
+    this.nativePrepared = true;
+  }
+
+  async load(): Promise<void> {
+    // If prepareNative() already pushed the session colormap, skip a second
+    // apply + invalidate that would clear tiles right after the first paint.
+    if (!this.nativePrepared) {
+      try {
+        const raw = await window.aio?.readSession?.(COLORMAP_NAME);
+        const trimmed = raw?.trim() ?? '';
+        if (looksLikeViewerColormap(trimmed)) {
+          const result = await call<{ mapped: number }>('applyBiomeColorText', { text: trimmed });
+          if ((result?.mapped ?? 0) > 0) this.map.invalidateBiomeColors();
+        }
+      } catch {
+        /* keep defaults */
+      }
     }
     await this.reloadRows();
     this.loaded = true;

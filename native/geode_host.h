@@ -52,10 +52,10 @@ struct GeodeStatus {
     bool stopped = false;
     /** At least one seed returned 1,000 hits, so its list may be truncated. */
     bool truncated = false;
-    /** "scan" | "simulate" | "rank" | "verify" | "done". */
+    /** "scan" | "stone" | "simulate" | "rank" | "verify" | "done". */
     std::string phase = "scan";
     int phaseIndex = 0; /* 1..phaseCount */
-    int phaseCount = 3; /* single seed with verification: 4 */
+    int phaseCount = 4; /* single seed with verification: 5 */
     int64_t current = 0;
     int64_t total = 0;
     int64_t verifyDone = 0;

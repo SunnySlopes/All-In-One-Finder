@@ -11,9 +11,10 @@
  *   MAP_LAYER_BIOME            existing `renderTiles` path (unchanged)
  *   MAP_LAYER_TERRAIN          1:1 relief from the cave-free cubiomes
  *                              `sloped_cheese` density, biome colours underneath
- *   MAP_LAYER_TERRAIN_CAVES    1:1 relief from the full `final_density` field
- *                              (caves carve the surface) plus the surface
- *                              openings of cheese caves (dry/water/lava)
+ *   MAP_LAYER_TERRAIN_CAVES    1:1 cave layer by sampleY band:
+ *                              y>=256 cubiomes surface; 64<=y<256 hybrid
+ *                              (surface first, loots on high columns); y<64
+ *                              full loots underground slice.
  *
  * Only 1:1 renders terrain; 1:4 and coarser always stay on the biome map. The
  * layer travels with the tile key on the front end, so terrain tiles and biome
@@ -30,9 +31,10 @@ enum MapLayer {
  * MAP_LAYER_TERRAIN_CAVES; `layer == MAP_LAYER_BIOME` is handled by
  * `renderTiles` in map_service.cpp and must not reach this function.
  *
- * Only the overworld and MC 1.18+ use the real density field; any other
- * dimension/version falls back to plain biome colours (with the terrain
- * payload zero-filled) so the wire layout stays identical.
+ * Overworld MC 1.18+ uses the density / loots cave layers. Nether and End
+ * use cubiomes density columns on layer 1 (biome+shade vs two-tone). Other
+ * combinations fall back to plain biome colours with the terrain payload
+ * zero-filled so the wire layout stays identical.
  */
 void renderTerrainTiles(int mc, uint64_t seed, int dim, uint32_t flags, int blockY,
                         int layer, const std::vector<TileSpec> &tiles,

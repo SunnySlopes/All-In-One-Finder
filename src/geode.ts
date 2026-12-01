@@ -535,7 +535,7 @@ export class GeodePanel {
     applyI18n(this.root);
     applyRunLock(this.root, this.running, this.paused);
     if (this.lastStatus) this.updateProgress(this.lastStatus);
-    initProgressCard(this.footer, 'g');
+    else initProgressCard(this.footer, 'g');
   }
 
   private async pickFile(): Promise<void> {
@@ -788,6 +788,18 @@ export class GeodePanel {
     return text === key ? status.phase : text;
   }
 
+  /** 主进度条比例：单种子看当前阶段；多种子按已完成种子 + 当前阶段内进度。 */
+  private progressRatio(status: GeodeStatus): number {
+    if (status.done) return 1;
+    const phaseRatio = status.total > 0 ? Math.min(1, status.current / status.total) : 0;
+    if (status.seedCount > 1) {
+      const seeds = Math.max(1, status.seedCount);
+      const index = Math.max(0, Math.min(status.seedIndex, seeds - 1));
+      return Math.min(1, (index + phaseRatio) / seeds);
+    }
+    return phaseRatio;
+  }
+
   private progressText(status: GeodeStatus): string {
     if (status.stopped) return t('geode.stoppedProgress');
     const seeds =
@@ -802,11 +814,9 @@ export class GeodePanel {
         : status.paused
           ? `${t('geode.paused')} `
           : '';
-    const phase = Math.max(1, Math.min(status.phaseCount || 3, status.phaseIndex || 1));
-    const count = status.phaseCount || 3;
+    const count = status.phaseCount || 4;
+    const phase = Math.max(1, Math.min(count, status.phaseIndex || 1));
     const phaseLine = t('geode.phaseLine', { index: phase, count, phase: this.phaseLabel(status) });
-    // 排名阶段的总量会随候选变化，只显示阶段 3/3 和“排名”，不显示无意义的计数。
-    if (status.phase === 'rank') return `${seeds}${state}${phaseLine}`;
     const pct = status.total > 0 ? Math.min(100, Math.round((status.current / status.total) * 100)) : 0;
     const units =
       status.total > 0 ? ` · ${status.current.toLocaleString()} / ${status.total.toLocaleString()} (${pct}%)` : '';
@@ -829,14 +839,9 @@ export class GeodePanel {
     const eta = this.footer.querySelector('#g-eta');
     const error = this.footer.querySelector('#g-error');
     const bar = this.footer.querySelector<HTMLElement>('#g-bar');
-    const ranking = status.phase === 'rank';
-    const pct = status.total > 0 ? Math.min(100, (status.current / status.total) * 100) : 0;
+    const pct = this.progressRatio(status) * 100;
     if (progress) progress.textContent = this.progressText(status);
-    if (bar) {
-      // 排名阶段引擎只报告一次 0/候选数，之后不再更新进度，本阶段保持进度条全满状态；
-      // 完成时也固定 100%。
-      bar.style.width = status.done || ranking ? '100%' : `${pct}%`;
-    }
+    if (bar) bar.style.width = `${pct}%`;
     if (gpu) {
       // Only the phase-1 coarse scan can run on OpenCL; scanBackend flips to "gpu"
       // as soon as the kernel is built and the batches start. When the user asked
@@ -857,12 +862,12 @@ export class GeodePanel {
       const ms = status.elapsedMs > 0 ? status.elapsedMs : this.timer.elapsed();
       elapsed.textContent = t('common.searchExtra.elapsed', { time: formatDuration(ms) });
     }
-    if (eta) eta.textContent = ranking ? '' : this.etaText(status);
+    if (eta) eta.textContent = this.etaText(status);
     if (error) {
       // “已停止”只由进度行显示，避免同一状态出现两次。
       error.textContent = '';
     }
-  
+
     paintProgressCard(this.footer, 'g', {
       state: status.error ? 'error' : status.done ? 'done' : this.running ? (this.paused ? 'paused' : 'running') : 'idle',
       stateText: this.progressStateText(status),

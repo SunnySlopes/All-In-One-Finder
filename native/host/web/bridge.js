@@ -15,6 +15,11 @@
   if (!webview) return;
 
   var boot = window.__AIO_BOOT__ || {};
+  // Secondary hosts use a fresh WebView2 profile, so seed locale from the shared
+  // session (or host-resolved UI language) before page i18n reads localStorage.
+  if (boot.secondary && (boot.locale === 'zh' || boot.locale === 'en')) {
+    try { localStorage.setItem('aio.locale', boot.locale); } catch (error) { /* ignore */ }
+  }
   var nextId = 1;
   var pending = new Map();
   var handlers = { 'show-about': [] };
@@ -130,6 +135,7 @@
   window.aio = {
     initialLocale: boot.locale === 'zh' || boot.locale === 'en' ? boot.locale : undefined,
     hasSession: !!boot.hasSession,
+    secondaryInstance: !!boot.secondary,
     setTitle: function (title) {
       send({ channel: 'aio', id: 0, method: 'set-title', titleB64: utf8ToB64(title == null ? '' : title) });
     },

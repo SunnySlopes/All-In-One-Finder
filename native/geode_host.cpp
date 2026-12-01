@@ -53,7 +53,7 @@ std::atomic_bool gResumed{false};
 std::atomic_bool gTruncated{false};
 std::atomic<int> gPhaseCode{1};
 std::atomic<int> gPhaseIndex{1};
-std::atomic<int> gPhaseCount{3};
+std::atomic<int> gPhaseCount{4};
 std::atomic<uint64_t> gCurrent{0};
 std::atomic<uint64_t> gTotal{0};
 std::atomic<uint64_t> gVerifyDone{0};
@@ -77,11 +77,25 @@ std::string phaseName(int code)
 {
     switch (code) {
         case 1: return "scan";
-        case 2: return "simulate";
-        case 3: return "rank";
-        case 4: return "verify";
+        case 2: return "stone";
+        case 3: return "simulate";
+        case 4: return "rank";
+        case 5: return "verify";
         default: return "done";
     }
+}
+
+/** Map engine progress labels to stable UI phase codes.
+ *  1 scan → 2 stone（可选上界裁剪）→ 3 simulate → 4 rank → 5 verify。
+ *  Unknown labels return 0 and must be ignored by the caller.
+ */
+int phaseCodeOf(const std::string &phase)
+{
+    if (phase == "scan") return 1;
+    if (phase == "stone") return 2;
+    if (phase == "simulate") return 3;
+    if (phase == "rank") return 4;
+    return 0;
 }
 
 #ifdef _WIN32
@@ -235,15 +249,27 @@ geode::Options optionsFor(const GeodeRequest &request, int64_t seed, int budget,
 
 void updatePhase(int code, uint64_t done, uint64_t total)
 {
+    if (code <= 0) return;
     const int current = gPhaseCode.load();
+    // 同一种子内阶段只前进不回退：并行 worker 可能仍在上报上一阶段，
+    // 紫水晶没有 UI 级分块重置，因此落后回调直接丢弃。
+    if (code < current) return;
     // Only a phase switch restarts the phase clock. Progress can legitimately
     // move backwards for a moment while parallel workers report out of order;
     // resetting the clock there made the "remaining this phase" estimate jump.
-    if (current != code) gPhaseStartedMs.store(nowMs());
-    gPhaseCode.store(code);
-    gPhaseIndex.store(code);
-    gCurrent.store(done);
+    if (current != code) {
+        gPhaseStartedMs.store(nowMs());
+        gPhaseCode.store(code);
+        gPhaseIndex.store(code);
+        gCurrent.store(done);
+        gTotal.store(total);
+        return;
+    }
     gTotal.store(total);
+    // 同阶段进度取高水位，避免并行乱序让进度条来回抖。
+    uint64_t prev = gCurrent.load();
+    while (done > prev && !gCurrent.compare_exchange_weak(prev, done)) {
+    }
 }
 
 void job(GeodeRequest request, int startSeed)
@@ -269,6 +295,9 @@ void job(GeodeRequest request, int startSeed)
             std::lock_guard<std::mutex> lock(gMu);
             gStatus.seedIndex = index;
         }
+        // 新种子允许阶段从 1 重新开始（单调推进在种子内生效）。
+        gPhaseCode.store(0);
+        gPhaseIndex.store(0);
         gPhaseStartedMs.store(nowMs());
         updatePhase(1, 0, 0);
         gVerifyDone.store(0);
@@ -284,8 +313,7 @@ void job(GeodeRequest request, int startSeed)
             options = optionsFor(request, request.seeds[index], budget, fullMap, checkpointDir);
             output = geode::search(options, *control, [&](const std::string &phase, uint64_t done, uint64_t total,
                                                           uint64_t /*scannedChunks*/) {
-                int code = phase == "scan" ? 1 : phase == "simulate" ? 2 : 3;
-                updatePhase(code, done, total);
+                updatePhase(phaseCodeOf(phase), done, total);
             }, [](const std::string &backend, const std::string &detail) {
                 gBackend.store(backend == "gpu" ? 1 : 0);
                 std::lock_guard<std::mutex> lock(gMu);
@@ -338,8 +366,8 @@ void job(GeodeRequest request, int startSeed)
         // 只就地填充三个口径，**不改变原排名**。
         if (verifyTop > 0 && !hits.empty() && !gStop.load()) {
             const int count = std::min<int>(verifyTop, static_cast<int>(hits.size()));
-            gPhaseCode.store(4);
-            gPhaseIndex.store(4);
+            gPhaseCode.store(5);
+            gPhaseIndex.store(5);
             gPhaseStartedMs.store(nowMs());
             gVerifyDone.store(0);
             gVerifyTotal.store(static_cast<uint64_t>(count));
@@ -405,9 +433,9 @@ void job(GeodeRequest request, int startSeed)
     const int finalElapsed =
         static_cast<int>(nowMs() - gStartedMs.load() - static_cast<int64_t>(control->paused_ms()));
     gFinalElapsedMs.store(std::max<int64_t>(0, finalElapsed));
-    if (gPhaseCount.load() == 4 && gVerifyTotal.load() == 0) gPhaseCount.store(3);
-    gPhaseCode.store(5);
-    gPhaseIndex.store(5);
+    if (gPhaseCount.load() == 5 && gVerifyTotal.load() == 0) gPhaseCount.store(4);
+    gPhaseCode.store(6);
+    gPhaseIndex.store(6);
     gPhaseStartedMs.store(nowMs());
     if (error.empty() && verifyTop > 0 && gMismatch.load() > 0 && !stopped) {
         /* 复核不一致不是错误；页脚会显示计数。 */
@@ -494,10 +522,10 @@ GeodeStatus snapshot()
     status.phase = phaseName(gPhaseCode.load());
     status.phaseIndex = gPhaseIndex.load();
     status.phaseCount = gPhaseCount.load();
-    if (gPhaseCode.load() == 4) {
+    if (gPhaseCode.load() == 5) {
         status.current = static_cast<int64_t>(gVerifyDone.load());
         status.total = static_cast<int64_t>(gVerifyTotal.load());
-    } else if (gPhaseCode.load() == 5) {
+    } else if (gPhaseCode.load() >= 6) {
         // 完成/停止时把阶段条收到 100%；复核阶段优先使用复核总数。
         const uint64_t finalTotal = gVerifyTotal.load() > 0 ? gVerifyTotal.load() : gTotal.load();
         status.current = static_cast<int64_t>(finalTotal);
@@ -572,7 +600,8 @@ std::string geodeStart(const GeodeRequest &input)
 
     const bool fullMap = isFullWorld(request);
     const int budget = budgetFor(request);
-    const int phaseCount = (request.seeds.size() == 1 && request.verifyTop > 0) ? 4 : 3;
+    // scan → stone → simulate → rank；单种子带复核时再加 verify。
+    const int phaseCount = (request.seeds.size() == 1 && request.verifyTop > 0) ? 5 : 4;
     // A fresh start must not silently resume when the UI explicitly asked to restart.
     if (fullMap && !request.resume) clearCheckpoints();
     const bool resumed = fullMap && request.resume && hasCheckpoint();
@@ -625,7 +654,7 @@ std::string geodeStart(const GeodeRequest &input)
             gStatus.phase = "done";
             gStatus.error = "geode-start-failed";
         }
-        gPhaseCode.store(5);
+        gPhaseCode.store(6);
         searchGateRelease(SearchOwner::Geode);
         return "geode-start-failed";
     }
@@ -675,8 +704,8 @@ void geodeStop()
             gResumeSeed = 0;
             gPausing.store(false);
             gTruncated.store(false);
-            gPhaseCode.store(5);
-            gPhaseIndex.store(5);
+            gPhaseCode.store(6);
+            gPhaseIndex.store(6);
             gControl.reset();
             clearCheckpoints();
             return;
