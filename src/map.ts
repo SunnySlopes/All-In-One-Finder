@@ -12,6 +12,7 @@ import {
   type Placed,
   type StrongholdPortalInfo,
   type StructureBoundsData,
+  type SwampHutHeightInfo,
   type TrialChamberInfo,
   type TrialCreatorPot,
   type TrialFrame,
@@ -27,6 +28,7 @@ import {
 } from './search-seeds';
 import { APP_VERSION } from './i18n';
 import { serializeSession, type MapSessionData } from './session';
+import { versionTuple } from './version-tiers';
 
 export interface MapAreaOverlay {
   kind: 'rect' | 'circle';
@@ -118,8 +120,10 @@ const CAVE_LAVA = 3;
 // hover readout.
 const CAVE_FILL_LAVA = 'rgba(255, 140, 40, 0.65)';
 /** Vanilla floods everything below this level with lava; the map paints it flat. */
-const LAVA_LEVEL = -54;
-const LAVA_TOP_BLOCK = LAVA_LEVEL - 1;
+const LAVA_TOP_BLOCK = -55;
+const NETHER_LAVA_Y = 31;
+/** Native sentinel: no liquidY for this column. */
+const NO_LIQUID_Y = -32512;
 /** Terrain batches request more tiles per round trip than biome batches. */
 const TERRAIN_BATCH = 24;
 /** Match half-core map workers (≤16): one round trip can saturate the pool. */
@@ -380,6 +384,8 @@ interface MapSession {
   largeBiomes: boolean;
   grid: boolean;
   terrain: boolean;
+  /** Paint liquid surfaces on overworld/nether terrain (default off). */
+  showLiquidSurface?: boolean;
   features: string[];
   lootFilters?: { misc: boolean; template: boolean; disc: boolean; sherd: boolean };
   searchers?: Record<string, unknown>;
@@ -401,8 +407,10 @@ interface CachedTile {
   canvas: HTMLCanvasElement;
   /** Cave opening overlay canvas (layer 2, 1:1 only). */
   cave?: HTMLCanvasElement;
-  /** Surface Y per pixel (layer > 0, 1:1 only). */
+  /** Solid top Y per pixel (layer > 0, 1:1 only). */
   height?: Int16Array;
+  /** Visible liquid surface Y per pixel (layer > 0, 1:1); sentinel -32512 = none. */
+  liquidY?: Int16Array;
   /** Cave opening class per 4x4 cell (layer 2, 1:1 only). */
   mask?: Uint8Array;
   /** Highest fluid surface per cell for openings (layer 2, 1:1 only). */
@@ -442,6 +450,8 @@ interface SelectedStructure {
     /** 下限母岩数（任何加载顺序都必然落地的）。 */
     buddingLower?: number;
   };
+  /** Click-time swamp hut avg Y + biome gate (only after a successful eval). */
+  swampHut?: { y: number; canGenerate: boolean };
 }
 
 /** Compact portal data kept in the map cache. Y is exact (see stronghold_detail.h). */
@@ -545,6 +555,7 @@ function parseSession(raw: string | null): MapSession | null {
       // Older sessions have no state and must stay on the biome map; the
       // retired `caves` flag from 0.9.0 is simply ignored.
       terrain: data.terrain === true,
+      showLiquidSurface: data.showLiquidSurface === true,
       features: Array.isArray(data.features)
         ? data.features.filter((item): item is string => typeof item === 'string')
         : [...DEFAULT_FEATURES],
@@ -677,6 +688,8 @@ export class MapView {
   private grid!: HTMLInputElement;
   private terrain!: HTMLInputElement;
   private terrainRow!: HTMLElement;
+  private liquidSurface!: HTMLInputElement;
+  private liquidSurfaceRow!: HTMLElement;
   private layerHint!: HTMLElement;
   private currentLayer: MapLayer = 0;
   /** Last biome-highlight fingerprint; `\0` = never set (native default = none). */
@@ -698,6 +711,8 @@ export class MapView {
   private trialView = 0;
   private trialTimer = 0;
   private trialFailed = false;
+  /** Coords that failed trial detail quietly; skip re-fetch and show icon only. */
+  private trialDetailSkip = new Set<string>();
   private trialHover: TrialCageColumn | null = null;
   private strongholdTypeId = -1;
   private strongholdDetail = new Map<string, StrongholdPortalDetail>();
@@ -706,6 +721,10 @@ export class MapView {
   private strongholdView = 0;
   private strongholdTimer = 0;
   private strongholdFailed = false;
+  /** Click-time swamp hut height cache: seed|mc|large|x|z → avg Y + biome gate. */
+  private swampHutDetail = new Map<string, { y: number; canGenerate: boolean }>();
+  /** Coords that failed or returned null; skip re-request until world/version changes. */
+  private swampHutFailed = new Set<string>();
   private biomeName = '';
   private saveTimer = 0;
   private collectSearchers: (() => Record<string, unknown>) | null = null;
@@ -741,6 +760,7 @@ export class MapView {
       </div>
       <div class="row" id="map-terrain-row">
         <label class="check-row"><input id="map-terrain" type="checkbox" /><span data-i18n="common.map.terrain"></span></label>
+        <label class="check-row" id="map-liquid-surface-row" hidden><input id="map-liquid-surface" type="checkbox" /><span data-i18n="common.map.liquidSurface"></span></label>
       </div>
       <div class="row" id="map-loot-row"></div>
       <div id="map-layer-hint" class="hint" hidden></div>
@@ -768,6 +788,8 @@ export class MapView {
     this.grid = this.root.querySelector('#map-grid')!;
     this.terrain = this.root.querySelector('#map-terrain')!;
     this.terrainRow = this.root.querySelector('#map-terrain-row')!;
+    this.liquidSurface = this.root.querySelector('#map-liquid-surface')!;
+    this.liquidSurfaceRow = this.root.querySelector('#map-liquid-surface-row')!;
     this.layerHint = this.root.querySelector('#map-layer-hint')!;
     this.grid.checked = localStorage.getItem('aio.grid') !== '0';
     this.canvas = document.createElement('canvas');
@@ -836,6 +858,7 @@ export class MapView {
       this.large.checked = session.largeBiomes;
       this.grid.checked = session.grid;
       this.terrain.checked = session.terrain;
+      this.liquidSurface.checked = session.showLiquidSurface === true;
       localStorage.setItem('aio.grid', session.grid ? '1' : '0');
       // 跨 session 打开：把地图中心与缩放恢复到上次的状态（旧存档缺省 0,0 / 1:16）。
       this.restoreCenter(session.x, session.z);
@@ -1111,6 +1134,7 @@ export class MapView {
       largeBiomes: this.large.checked,
       grid: this.grid.checked,
       terrain: this.terrain.checked,
+      showLiquidSurface: this.liquidSurface.checked,
       features: this.features.filter((feature) => this.enabled.has(feature.id)).map((feature) => feature.key),
       lootFilters: { ...this.lootFilters },
       searchers: stripAllSearcherSeedFields(rawSearchers),
@@ -1137,6 +1161,7 @@ export class MapView {
     this.large.checked = data.largeBiomes && data.dim === 0;
     this.grid.checked = data.grid;
     this.terrain.checked = data.terrain === true;
+    this.liquidSurface.checked = data.showLiquidSurface === true;
     localStorage.setItem('aio.grid', data.grid ? '1' : '0');
     if (data.features.length) {
       this.enabled.clear();
@@ -1239,6 +1264,13 @@ export class MapView {
     // Terrain is a 1:1-only overlay for overworld / nether / end.
     const terrainDim = dim === 0 || dim === -1 || dim === 1;
     this.terrainRow.hidden = !terrainDim || scale !== TERRAIN_SCALE;
+    // Liquid surface only for overworld/nether while terrain is on at 1:1.
+    const liquidOk =
+      this.terrain.checked &&
+      !this.terrainFailed &&
+      scale === TERRAIN_SCALE &&
+      (dim === 0 || dim === -1);
+    this.liquidSurfaceRow.hidden = !liquidOk;
     // Hide the loot row at 1:16 and coarser so zoomed-out maps stay readable.
     const lootOk = this.lootUiAllowed();
     const wasLootHidden = this.lootRowBox.hidden;
@@ -1255,6 +1287,7 @@ export class MapView {
           ? 'common.map.terrainHintEnd'
           : 'common.map.terrainHint';
     this.terrain.title = t(hintKey);
+    this.liquidSurface.title = t('common.map.liquidSurfaceHint');
 
     const layer = this.terrainLayerFor(scale);
     const legendKey =
@@ -1345,6 +1378,11 @@ export class MapView {
       // The layer is part of the tile key, so toggling drops the whole cache.
       this.persistSession();
       this.syncLayerControls();
+      this.queueDraw();
+    });
+    this.liquidSurface.addEventListener('change', () => {
+      this.persistSession();
+      this.schedule(true);
       this.queueDraw();
     });
     this.seed.addEventListener('change', () => {
@@ -1479,12 +1517,15 @@ export class MapView {
     } else if (terrainOn && Number.isFinite(rawY)) {
       y = rawY;
     }
+    const showLiquidSurface =
+      terrainOn && this.liquidSurface.checked && (dim === 0 || dim === -1);
     return {
       mc: Number(this.version.value),
       seed: this.seed.value.trim() || '0',
       dim,
       largeBiomes: !!(this.large.checked && dim === 0),
       y,
+      showLiquidSurface,
     };
   }
 
@@ -1564,6 +1605,8 @@ export class MapView {
           this.placed = this.placed.filter((item) => item.type !== id);
           if (id === this.trialTypeId) this.clearTrialDetail();
           if (id === this.strongholdTypeId) this.clearStrongholdDetail();
+          const feature = this.features.find((entry) => entry.id === id);
+          if (feature?.key === 'swamp_hut') this.clearSwampHutDetail();
           if (this.selected?.type === id) this.clearSelection();
         }
         if (id === -2) this.slimeCanvas = null;
@@ -1656,6 +1699,9 @@ export class MapView {
       if (!this.trialDetailAllowed()) {
         // Large biomes / hidden layer: stay silent, no request and no extra text.
         selected.details = 'none';
+      } else if (this.trialDetailSkip.has(this.trialKey(item.x, item.z))) {
+        // Prior prefetch/click failure: icon only, no frames or error text.
+        selected.details = 'none';
       } else if (this.trialDetailAt(item.x, item.z)) {
         selected.details = 'ready';
       } else {
@@ -1667,13 +1713,20 @@ export class MapView {
           .then((list) => {
             if (token !== this.selectGen || this.selected !== selected) return;
             for (const info of list) this.trialDetail.set(this.trialKey(info.x, info.z), this.compactTrial(info));
-            selected.details = this.trialDetailAt(item.x, item.z) ? 'ready' : 'failed';
+            if (this.trialDetailAt(item.x, item.z)) {
+              selected.details = 'ready';
+            } else {
+              // Empty / unmatched: keep the icon, no hard error.
+              this.trialDetailSkip.add(this.trialKey(item.x, item.z));
+              selected.details = 'none';
+            }
             this.renderSelectedInfo();
             this.queueDraw();
           })
           .catch(() => {
             if (token !== this.selectGen || this.selected !== selected) return;
-            selected.details = 'failed';
+            this.trialDetailSkip.add(this.trialKey(item.x, item.z));
+            selected.details = 'none';
             this.renderSelectedInfo();
             this.queueDraw();
           });
@@ -1681,7 +1734,7 @@ export class MapView {
     } else if (feature.key === 'geode') {
       selected.details = 'pending';
       selected.geode = { state: 'pending' };
-      void call<GeodeChunkInfo>('geodeChunk', {
+      void call<GeodeChunkInfo | null>('geodeChunk', {
         version: this.getVersionName(),
         seed: this.getSeed(),
         x: item.x,
@@ -1689,6 +1742,13 @@ export class MapView {
       })
         .then((info) => {
           if (token !== this.selectGen || this.selected !== selected) return;
+          if (!info || !info.exists) {
+            // Silent: leave the geode icon without budding counts.
+            selected.geode = undefined;
+            selected.details = 'none';
+            this.renderSelectedInfo();
+            return;
+          }
           selected.geode = {
             state: 'ready',
             budding: info.budding,
@@ -1700,8 +1760,8 @@ export class MapView {
         })
         .catch(() => {
           if (token !== this.selectGen || this.selected !== selected) return;
-          selected.geode = { state: 'failed' };
-          selected.details = 'failed';
+          selected.geode = undefined;
+          selected.details = 'none';
           this.renderSelectedInfo();
         });
     } else if (feature.key === 'fortress') {
@@ -1760,10 +1820,95 @@ export class MapView {
             this.queueDraw();
           });
       }
+    } else if (feature.key === 'swamp_hut') {
+      this.beginSwampHutEval(item, selected, token);
     }
 
     this.renderSelectedInfo();
     this.queueDraw();
+  }
+
+  /** 1.18+ only; older maps keep the original no-Y inspector. */
+  private swampHutEvalAllowed(): boolean {
+    const v = versionTuple(this.getVersionName());
+    return !!v && (v[0] > 1 || (v[0] === 1 && v[1] >= 18));
+  }
+
+  private swampHutCacheKey(x: number, z: number): string {
+    const state = this.state();
+    return `${state.seed}|${state.mc}|${state.largeBiomes ? 1 : 0}|${x}|${z}`;
+  }
+
+  /**
+   * Click-only lysh height/biome probe. Failures stay silent (no Y, no translucency).
+   * Successful !canGenerate marks the icon translucent like heightRejected.
+   */
+  private beginSwampHutEval(item: Placed, selected: SelectedStructure, token: number): void {
+    if (!this.swampHutEvalAllowed()) {
+      selected.details = 'none';
+      return;
+    }
+    const key = this.swampHutCacheKey(item.x, item.z);
+    if (this.swampHutFailed.has(key)) {
+      selected.details = 'none';
+      return;
+    }
+    const cached = this.swampHutDetail.get(key);
+    if (cached) {
+      this.applySwampHutResult(item, selected, cached);
+      return;
+    }
+    selected.details = 'pending';
+    void call<SwampHutHeightInfo | null>('swampHutHeight', {
+      ...this.state(),
+      x: item.x,
+      z: item.z,
+    })
+      .then((info) => {
+        if (token !== this.selectGen || this.selected !== selected) return;
+        if (!info || typeof info.y !== 'number') {
+          this.swampHutFailed.add(key);
+          selected.details = 'none';
+          selected.swampHut = undefined;
+          this.renderSelectedInfo();
+          return;
+        }
+        const result = { y: info.y, canGenerate: !!info.canGenerate };
+        this.swampHutDetail.set(key, result);
+        this.applySwampHutResult(item, selected, result);
+        this.renderSelectedInfo();
+        this.queueDraw();
+      })
+      .catch(() => {
+        if (token !== this.selectGen || this.selected !== selected) return;
+        this.swampHutFailed.add(key);
+        selected.details = 'none';
+        selected.swampHut = undefined;
+        this.renderSelectedInfo();
+      });
+  }
+
+  private applySwampHutResult(
+    item: Placed,
+    selected: SelectedStructure,
+    result: { y: number; canGenerate: boolean },
+  ): void {
+    selected.swampHut = result;
+    selected.details = 'ready';
+    if (!result.canGenerate) {
+      selected.heightRejected = true;
+      item.heightRejected = true;
+    }
+  }
+
+  /** Re-apply cached !canGenerate marks after a fresh structures() load. */
+  private applyCachedSwampHutRejected(): void {
+    for (const item of this.placed) {
+      const feature = this.features.find((entry) => entry.id === item.type);
+      if (feature?.key !== 'swamp_hut') continue;
+      const cached = this.swampHutDetail.get(this.swampHutCacheKey(item.x, item.z));
+      if (cached && !cached.canGenerate) item.heightRejected = true;
+    }
   }
 
   private renderSelectedInfo(): void {
@@ -1783,6 +1928,16 @@ export class MapView {
     const rows: string[] = [];
     if (selected.large) {
       rows.push(`<div>${this.boxSizeText(selected.large)}</div>`);
+    } else if (selected.key === 'swamp_hut') {
+      if (selected.swampHut) {
+        rows.push(`<div>${escapeText(t('common.map.heightY', { y: selected.swampHut.y }))}</div>`);
+        if (!selected.swampHut.canGenerate) {
+          rows.push(`<div class="muted">${escapeText(t('common.map.swampHutNotGenerated'))}</div>`);
+        }
+      } else if (selected.details === 'pending') {
+        rows.push(`<div>${escapeText(t('common.map.calculating'))}</div>`);
+      }
+      // Silent fallback (failed / pre-1.18 / null): no Y row — original inspector.
     } else if (selected.key === 'trial_chambers') {
       if (!this.trialDetailAllowed()) {
         // Large biomes: silent by design (no request, no drawing, no hint).
@@ -1882,7 +2037,8 @@ export class MapView {
       rows.push(`<div>${escapeText(t('common.map.boundsFailed'))}</div>`);
     }
 
-    if (selected.heightRejected) {
+    // Swamp hut biome-gate uses its own muted line; skip the generic surface-height note.
+    if (selected.heightRejected && !(selected.key === 'swamp_hut' && selected.swampHut)) {
       rows.push(`<div class="muted">${escapeText(t('common.map.heightRejected'))}</div>`);
     }
 
@@ -2064,6 +2220,7 @@ export class MapView {
       this.placed = [];
       this.clearTrialDetail();
       this.clearStrongholdDetail();
+      this.clearSwampHutDetail();
       this.clearSelection();
     }
     this.queueDraw();
@@ -2102,9 +2259,16 @@ export class MapView {
     this.trialEpoch += 1;
     this.trialDetail.clear();
     this.trialInflight.clear();
+    this.trialDetailSkip.clear();
     this.trialHover = null;
     this.trialFailed = false;
     window.clearTimeout(this.trialTimer);
+  }
+
+  /** Drop click-time swamp hut Y / biome-gate results when the world changes. */
+  private clearSwampHutDetail(): void {
+    this.swampHutDetail.clear();
+    this.swampHutFailed.clear();
   }
 
   /** Same, for the stronghold portal layer. */
@@ -2190,7 +2354,7 @@ export class MapView {
       if (item.type !== this.trialTypeId) continue;
       if (item.x < view.x0 || item.x > view.x1 || item.z < view.z0 || item.z > view.z1) continue;
       const key = this.trialKey(item.x, item.z);
-      if (this.trialDetail.has(key) || this.trialInflight.has(key)) continue;
+      if (this.trialDetail.has(key) || this.trialInflight.has(key) || this.trialDetailSkip.has(key)) continue;
       todo.push(item);
     }
     if (!todo.length) return;
@@ -2212,21 +2376,28 @@ export class MapView {
         chambers: batch.map((item) => ({ x: item.x, z: item.z })),
       });
       if (epoch !== this.trialEpoch) return;
-      for (const info of list) this.trialDetail.set(this.trialKey(info.x, info.z), this.compactTrial(info));
+      const got = new Set<string>();
+      for (const info of list) {
+        const key = this.trialKey(info.x, info.z);
+        got.add(key);
+        this.trialDetail.set(key, this.compactTrial(info));
+      }
+      // Missing entries: skip quietly (icon only) instead of hard-failing the layer.
+      for (const item of batch) {
+        const key = this.trialKey(item.x, item.z);
+        if (!got.has(key) && !this.trialDetail.has(key)) this.trialDetailSkip.add(key);
+      }
       this.trimTrialCache();
       this.queueDraw();
-      if (list.length < batch.length) {
-        // The engine rejected the version/batch; stop instead of retrying every pan.
-        this.trialFailed = true;
-        return;
-      }
       // Continue one batch at a time; the view token drops stale continuations.
       if (viewToken === this.trialView && this.trialFramesVisible()) {
         this.trialTimer = window.setTimeout(() => void this.loadTrialDetails(), 16);
       }
     } catch {
-      // A failed op must not retry on every pan.
-      if (epoch === this.trialEpoch) this.trialFailed = true;
+      // Silent: remember coords so we do not retry every pan; keep icons, no frames.
+      if (epoch === this.trialEpoch) {
+        for (const item of batch) this.trialDetailSkip.add(this.trialKey(item.x, item.z));
+      }
     } finally {
       for (const item of batch) this.trialInflight.delete(this.trialKey(item.x, item.z));
     }
@@ -2534,8 +2705,9 @@ export class MapView {
 
   private tileKey(state: ReturnType<MapView['state']>, layer: number, scale: number, x: number, z: number): string {
     // `layer` sits before `scale` so existing key parsers (which pop z/x/scale)
-    // keep working unchanged.
-    return `${state.mc}|${state.seed}|${state.dim}|${state.largeBiomes ? 1 : 0}|${state.y}|${layer}|${scale}|${x}|${z}`;
+    // keep working unchanged. Liquid flag invalidates paint without changing layer.
+    const liquid = state.showLiquidSurface ? 1 : 0;
+    return `${state.mc}|${state.seed}|${state.dim}|${state.largeBiomes ? 1 : 0}|${state.y}|${liquid}|${layer}|${scale}|${x}|${z}`;
   }
 
   private draw(): void {
@@ -2619,29 +2791,32 @@ export class MapView {
     const iz = Math.min(TILE_CELLS - 1, Math.max(0, Math.floor(this.pointer.z) - z0));
     const parts: string[] = [];
     const theoretical = t('common.map.theoreticalSuffix');
+    const idx = iz * TILE_CELLS + ix;
     if (tile.height) {
-      const y = tile.height[iz * TILE_CELLS + ix];
+      const y = tile.height[idx];
       const text = t('common.map.heightY', { y });
       parts.push(y <= -64 ? `${text}${theoretical}` : text);
-      // Vanilla floods everything under the lava level; the terrain layer
-      // paints those columns flat lava, so name the level in the readout too.
-      // With the sample-Y clamp active below the lava level every column is
-      // synthetic, so the lava note would be wrong for all of them.
-      const sampleY = Number(this.y.value);
-      if (
-        Number(this.dimension.value) === 0 &&
-        y <= LAVA_TOP_BLOCK &&
-        sampleY > LAVA_TOP_BLOCK
-      ) {
-        parts.push(t('common.map.lavaY', { y: LAVA_LEVEL }));
-      }
+    }
+    // Always report liquid surface when present (independent of the paint toggle).
+    const dim = Number(this.dimension.value);
+    let liquid = tile.liquidY ? tile.liquidY[idx] : NO_LIQUID_Y;
+    if (liquid === NO_LIQUID_Y && tile.height) {
+      // Fallback for older tiles / surface ocean inference from biome + solid.
+      const solid = tile.height[idx];
+      if (dim === -1 && solid < NETHER_LAVA_Y) liquid = NETHER_LAVA_Y;
+      else if (dim === 0 && solid <= LAVA_TOP_BLOCK) liquid = LAVA_TOP_BLOCK;
+    }
+    if (liquid !== NO_LIQUID_Y) {
+      const lava = dim === -1 || liquid <= LAVA_TOP_BLOCK;
+      parts.push(t(lava ? 'common.map.lavaY' : 'common.map.waterY', { y: liquid }));
     }
     if (tile.mask && tile.floodY) {
       const cell = (iz >> 2) * CAVE_CELLS + (ix >> 2);
       const value = tile.mask[cell];
       if (value === CAVE_WATER || value === CAVE_LAVA) {
         const y = tile.floodY[cell];
-        const text = t('common.map.floodY', { y });
+        const key = value === CAVE_LAVA ? 'common.map.lavaY' : 'common.map.waterY';
+        const text = t(key, { y });
         parts.push(y < -54 ? `${text}${theoretical}` : text);
       }
     }
@@ -2952,13 +3127,15 @@ export class MapView {
         const scale = batch[0].scale;
         const rgbaStride = TILE_CELLS * TILE_CELLS * 4;
         const heightStride = layer > 0 && scale === 1 ? TILE_CELLS * TILE_CELLS * 2 : 0;
+        const liquidStride = heightStride;
         const maskStride = layer === 2 && scale === 1 ? CAVE_CELLS * CAVE_CELLS : 0;
         const floodStride = maskStride ? CAVE_CELLS * CAVE_CELLS * 2 : 0;
-        const perTile = rgbaStride + heightStride + maskStride + floodStride;
+        const perTile = rgbaStride + heightStride + liquidStride + maskStride + floodStride;
         try {
           const buffer = await call<ArrayBuffer | Uint8Array>('renderTiles', {
             ...state,
             layer,
+            showLiquidSurface: !!state.showLiquidSurface,
             sx: TILE_CELLS,
             sz: TILE_CELLS,
             tiles: batch.map((job) => ({ scale: job.scale, x: job.x, z: job.z })),
@@ -2991,9 +3168,16 @@ export class MapView {
               new Uint8Array(tile.height.buffer).set(
                 bytes.subarray(start + rgbaStride, start + rgbaStride + heightStride),
               );
+              tile.liquidY = new Int16Array(TILE_CELLS * TILE_CELLS);
+              new Uint8Array(tile.liquidY.buffer).set(
+                bytes.subarray(
+                  start + rgbaStride + heightStride,
+                  start + rgbaStride + heightStride + liquidStride,
+                ),
+              );
             }
             if (maskStride) {
-              const maskStart = start + rgbaStride + heightStride;
+              const maskStart = start + rgbaStride + heightStride + liquidStride;
               tile.mask = new Uint8Array(maskStride);
               tile.mask.set(bytes.subarray(maskStart, maskStart + maskStride));
               tile.floodY = new Int16Array(CAVE_CELLS * CAVE_CELLS);
@@ -3141,6 +3325,7 @@ export class MapView {
       });
       if (token !== this.featureGen) return;
       this.placed = placed;
+      this.applyCachedSwampHutRejected();
       this.queueTrialDetails();
       this.queueStrongholdDetails();
       void this.refreshLootChests();

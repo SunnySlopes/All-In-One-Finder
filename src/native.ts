@@ -69,6 +69,16 @@ export interface StructureBoundsData {
   pieces?: Bounds3[];
 }
 
+/** Click-time swamp hut footprint average Y from `swampHutHeight`. */
+export interface SwampHutHeightInfo {
+  x: number;
+  z: number;
+  /** Footprint average height (sum/63). */
+  y: number;
+  /** Real swamp biome gate (Structure.isValidBiome). */
+  canGenerate: boolean;
+}
+
 export interface SearchHit {
   seed: string;
   x: number;

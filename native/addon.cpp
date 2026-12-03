@@ -338,22 +338,30 @@ Napi::Value RenderTiles(const Napi::CallbackInfo &info)
         if (!workersArg.IsNumber()) throw Napi::Error::New(info.Env(), "bad-workers");
         workers = workersArg.As<Napi::Number>().Int32Value();
     }
+    bool showLiquidSurface = false;
+    Napi::Value liquidArg = args.Get("showLiquidSurface");
+    if (!liquidArg.IsUndefined() && !liquidArg.IsNull()) {
+        if (!liquidArg.IsBoolean()) throw Napi::Error::New(info.Env(), "bad-showLiquidSurface");
+        showLiquidSurface = liquidArg.As<Napi::Boolean>().Value();
+    }
     std::vector<TileImage> images;
     if (layer == MAP_LAYER_BIOME) {
         renderTiles(mc, static_cast<uint64_t>(seed), dim, mapFlags(large), y, tiles, images, workers);
     } else {
-        renderTerrainTiles(mc, static_cast<uint64_t>(seed), dim, mapFlags(large), y, layer, tiles, images);
+        renderTerrainTiles(mc, static_cast<uint64_t>(seed), dim, mapFlags(large), y, layer,
+                           showLiquidSurface, tiles, images);
     }
     const size_t rgbaStride = static_cast<size_t>(sx) * static_cast<size_t>(sz) * 4;
-    // Only 1:1 tiles carry the extra height/cave payload; both sides derive the
-    // layout from (layer, scale) so the lengths always agree.
+    // Only 1:1 tiles carry the extra height/liquid/cave payload; both sides
+    // derive the layout from (layer, scale) so the lengths always agree.
     const int firstScale = tiles.empty() ? 0 : tiles[0].scale;
     const size_t cells = static_cast<size_t>(sx / 4) * static_cast<size_t>(sz / 4);
     const size_t heightStride = layer > 0 && firstScale == 1
         ? static_cast<size_t>(sx) * static_cast<size_t>(sz) * 2 : 0;
+    const size_t liquidStride = heightStride;
     const size_t maskStride = layer == MAP_LAYER_TERRAIN_CAVES && firstScale == 1 ? cells : 0;
     const size_t floodStride = maskStride ? cells * 2 : 0;
-    const size_t perTile = rgbaStride + heightStride + maskStride + floodStride;
+    const size_t perTile = rgbaStride + heightStride + liquidStride + maskStride + floodStride;
     std::vector<uint8_t> packed(images.size() * perTile, 0);
     for (size_t i = 0; i < images.size(); i++) {
         uint8_t *base = packed.data() + i * perTile;
@@ -361,10 +369,13 @@ Napi::Value RenderTiles(const Napi::CallbackInfo &info)
             std::memcpy(base, images[i].rgba.data(), rgbaStride);
         if (heightStride && images[i].height.size() == static_cast<size_t>(sx) * sz)
             std::memcpy(base + rgbaStride, images[i].height.data(), heightStride);
+        if (liquidStride && images[i].liquidY.size() == static_cast<size_t>(sx) * sz)
+            std::memcpy(base + rgbaStride + heightStride, images[i].liquidY.data(), liquidStride);
         if (maskStride && images[i].cave.size() == cells)
-            std::memcpy(base + rgbaStride + heightStride, images[i].cave.data(), maskStride);
+            std::memcpy(base + rgbaStride + heightStride + liquidStride, images[i].cave.data(),
+                        maskStride);
         if (floodStride && images[i].floodY.size() == cells)
-            std::memcpy(base + rgbaStride + heightStride + maskStride,
+            std::memcpy(base + rgbaStride + heightStride + liquidStride + maskStride,
                         images[i].floodY.data(), floodStride);
     }
     return Napi::Buffer<uint8_t>::Copy(info.Env(), packed.data(), packed.size());
@@ -598,6 +609,27 @@ Napi::Value StructureBounds(const Napi::CallbackInfo &info)
     out.Set("start", BoxToObject(info.Env(), bounds.start));
     out.Set("small", BoxToObject(info.Env(), bounds.start));
     out.Set("pieces", BoxesToArray(info.Env(), bounds.pieces));
+    return out;
+}
+
+Napi::Value SwampHutHeight(const Napi::CallbackInfo &info)
+{
+    Napi::Object args = info[0].As<Napi::Object>();
+    int mc = args.Get("mc").As<Napi::Number>().Int32Value();
+    int x = args.Get("x").As<Napi::Number>().Int32Value();
+    int z = args.Get("z").As<Napi::Number>().Int32Value();
+    bool large = readBool(args, "largeBiomes");
+    int64_t seed = readSeed(args.Get("seed"), true);
+
+    SwampHutHeightInfo result;
+    if (!swampHutHeight(mc, static_cast<uint64_t>(seed), large, x, z, result)) {
+        return info.Env().Null();
+    }
+    Napi::Object out = Napi::Object::New(info.Env());
+    out.Set("x", result.x);
+    out.Set("z", result.z);
+    out.Set("y", result.y);
+    out.Set("canGenerate", result.canGenerate);
     return out;
 }
 
@@ -1725,6 +1757,7 @@ Napi::Object Init(Napi::Env env, Napi::Object exports)
     exports.Set("setBiomeHighlight", Napi::Function::New(env, SetBiomeHighlight));
     exports.Set("structures", Napi::Function::New(env, Structures));
     exports.Set("structureBounds", Napi::Function::New(env, StructureBounds));
+    exports.Set("swampHutHeight", Napi::Function::New(env, SwampHutHeight));
     exports.Set("weirdness", Napi::Function::New(env, Weirdness));
     exports.Set("lowySupports", Napi::Function::New(env, Supports));
     exports.Set("searchStart", Napi::Function::New(env, SearchStart));

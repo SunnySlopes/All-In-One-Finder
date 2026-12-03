@@ -37,5 +37,5 @@ enum MapLayer {
  * zero-filled so the wire layout stays identical.
  */
 void renderTerrainTiles(int mc, uint64_t seed, int dim, uint32_t flags, int blockY,
-                        int layer, const std::vector<TileSpec> &tiles,
+                        int layer, bool showLiquidSurface, const std::vector<TileSpec> &tiles,
                         std::vector<TileImage> &out);

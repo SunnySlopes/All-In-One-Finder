@@ -95,8 +95,13 @@ struct TileSpec {
 
 struct TileImage {
     std::vector<uint8_t> rgba;
-    /** Surface Y per pixel (topmost solid block), only for layer > 0 at 1:1. */
+    /** Solid top Y per pixel, only for layer > 0 at 1:1. */
     std::vector<int16_t> height;
+    /**
+     * Visible liquid surface Y per pixel (layer > 0 at 1:1). Sentinel -32512 when
+     * the column has no liquid at/below the sample cut (sea, lava sea, aquifer).
+     */
+    std::vector<int16_t> liquidY;
     /** Cave opening mask per 4x4 cell (0 none, 1 dry, 2 water, 3 lava), layer 2 at 1:1. */
     std::vector<uint8_t> cave;
     /** Highest fluid surface per 4x4 cell for layer 2 openings; no-fluid sentinel otherwise. */
@@ -245,3 +250,19 @@ std::vector<PlacedFeature> featuresInView(int mc, uint64_t seed, int dim, uint32
                                           const std::vector<int> &types);
 
 bool fortressBounds(int mc, uint64_t seed, int blockX, int blockZ, FortressBounds &out);
+
+/** Click-time swamp-hut footprint average Y + real biome gate (lysh_eval_hut). */
+struct SwampHutHeightInfo {
+    int x = 0;
+    int z = 0;
+    int y = 0;              /* avg_y = sum(h)/63 */
+    bool canGenerate = false; /* biome_ok */
+};
+
+/**
+ * Evaluate one swamp hut with the low-Y lysh kernel.
+ * Returns false when mc < 1.18 or lysh init/eval is unavailable; caller should
+ * silently keep the map's original (no-Y) behaviour.
+ */
+bool swampHutHeight(int mc, uint64_t seed, bool largeBiomes, int blockX, int blockZ,
+                    SwampHutHeightInfo &out);

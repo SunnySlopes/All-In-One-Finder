@@ -7,14 +7,17 @@
 $ErrorActionPreference = 'Stop'
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$gpp = 'C:\msys64\ucrt64\bin\g++.exe'
-$windres = 'C:\msys64\ucrt64\bin\windres.exe'
+$mingwBin = 'C:\msys64\ucrt64\bin'
+$gpp = Join-Path $mingwBin 'g++.exe'
+$windres = Join-Path $mingwBin 'windres.exe'
 $sdk = Join-Path $root 'native\host\third_party\webview2'
 $hostSrc = Join-Path $root 'native\host'
 $hostBuild = Join-Path $root 'native\host\build'
 $engineBuild = Join-Path $root 'native\build-engine'
 
 if (-not (Test-Path $gpp)) { throw "g++ not found at $gpp" }
+# windres shells out to gcc for .rc preprocessing; gcc needs mingw bin on PATH.
+$env:PATH = "$mingwBin;C:\msys64\usr\bin;$env:PATH"
 if (-not (Test-Path (Join-Path $sdk 'include\WebView2.h'))) { throw 'WebView2 SDK missing (see native/host/third_party/webview2/VERSION.txt)' }
 New-Item -ItemType Directory -Force -Path $hostBuild, $engineBuild | Out-Null
 

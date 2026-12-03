@@ -40,6 +40,8 @@ export interface MapSessionData {
    * 0.9.0 的独立 `caves` 开关已并入这里，旧文件里的 `caves=` 直接忽略。
    */
   terrain?: boolean;
+  /** 精确地形上是否绘制液面（默认关闭）。 */
+  showLiquidSurface?: boolean;
   features: string[];
   /**
    * 战利品类别筛选（杂项/模板/唱片/陶片）。旧 session 缺省为四类全开。
@@ -241,6 +243,7 @@ function normalize(
       ? data.version.trim()
       : APP_VERSION;
   const terrain = data.terrain === true;
+  const showLiquidSurface = data.showLiquidSurface === true;
   /* 地图中心：旧 session 没有这两个字段，缺省 0,0（保持旧行为）。 */
   const x = Number(data.x);
   const z = Number(data.z);
@@ -271,6 +274,7 @@ function normalize(
     largeBiomes: !!data.largeBiomes,
     grid: data.grid !== false,
     terrain,
+    showLiquidSurface,
     features: Array.isArray(data.features)
       ? data.features.filter((item): item is string => typeof item === 'string')
       : [],
