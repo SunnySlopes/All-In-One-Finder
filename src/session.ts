@@ -95,6 +95,7 @@ export function serializeSession(data: MapSessionData, pretty = false): string {
     largeBiomes: !!data.largeBiomes,
     grid: data.grid !== false,
     terrain: data.terrain === true,
+    showLiquidSurface: data.showLiquidSurface === true,
     features: Array.isArray(data.features) ? data.features : [],
     lootFilters: normalizeLootFilters(data.lootFilters),
     seedMode: data.seedMode === 'list' ? 'list' : 'single',

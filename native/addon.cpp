@@ -359,9 +359,11 @@ Napi::Value RenderTiles(const Napi::CallbackInfo &info)
     const size_t heightStride = layer > 0 && firstScale == 1
         ? static_cast<size_t>(sx) * static_cast<size_t>(sz) * 2 : 0;
     const size_t liquidStride = heightStride;
+    const size_t liquidKindStride = heightStride ? static_cast<size_t>(sx) * static_cast<size_t>(sz) : 0;
     const size_t maskStride = layer == MAP_LAYER_TERRAIN_CAVES && firstScale == 1 ? cells : 0;
     const size_t floodStride = maskStride ? cells * 2 : 0;
-    const size_t perTile = rgbaStride + heightStride + liquidStride + maskStride + floodStride;
+    const size_t perTile =
+        rgbaStride + heightStride + liquidStride + liquidKindStride + maskStride + floodStride;
     std::vector<uint8_t> packed(images.size() * perTile, 0);
     for (size_t i = 0; i < images.size(); i++) {
         uint8_t *base = packed.data() + i * perTile;
@@ -371,12 +373,14 @@ Napi::Value RenderTiles(const Napi::CallbackInfo &info)
             std::memcpy(base + rgbaStride, images[i].height.data(), heightStride);
         if (liquidStride && images[i].liquidY.size() == static_cast<size_t>(sx) * sz)
             std::memcpy(base + rgbaStride + heightStride, images[i].liquidY.data(), liquidStride);
+        if (liquidKindStride && images[i].liquidKind.size() == static_cast<size_t>(sx) * sz)
+            std::memcpy(base + rgbaStride + heightStride + liquidStride, images[i].liquidKind.data(),
+                        liquidKindStride);
+        const size_t afterLiquid = rgbaStride + heightStride + liquidStride + liquidKindStride;
         if (maskStride && images[i].cave.size() == cells)
-            std::memcpy(base + rgbaStride + heightStride + liquidStride, images[i].cave.data(),
-                        maskStride);
+            std::memcpy(base + afterLiquid, images[i].cave.data(), maskStride);
         if (floodStride && images[i].floodY.size() == cells)
-            std::memcpy(base + rgbaStride + heightStride + liquidStride + maskStride,
-                        images[i].floodY.data(), floodStride);
+            std::memcpy(base + afterLiquid + maskStride, images[i].floodY.data(), floodStride);
     }
     return Napi::Buffer<uint8_t>::Copy(info.Env(), packed.data(), packed.size());
 }
@@ -581,6 +585,7 @@ Napi::Value Structures(const Napi::CallbackInfo &info)
         item.Set("x", found[i].x);
         item.Set("z", found[i].z);
         item.Set("variant", found[i].variant);
+        if (found[i].hasY) item.Set("y", found[i].y);
         if (found[i].heightRejected) item.Set("heightRejected", true);
         if (found[i].hasFrame) {
             item.Set("large", BoxToObject(info.Env(), found[i].large));
@@ -1283,7 +1288,7 @@ Napi::Value GeodeStart(const Napi::CallbackInfo &info)
 {
     Napi::Object args = info[0].As<Napi::Object>();
     GeodeRequest request;
-    request.version = args.Has("version") ? args.Get("version").As<Napi::String>().Utf8Value() : "26.3";
+    request.version = args.Has("version") ? args.Get("version").As<Napi::String>().Utf8Value() : "26.4";
     request.threads = args.Has("threads") ? args.Get("threads").As<Napi::Number>().Int32Value() : 8;
     request.model = args.Has("model") ? args.Get("model").As<Napi::String>().Utf8Value() : "terrain";
     const bool anyBounds = args.Has("minX") || args.Has("maxX") || args.Has("minZ") || args.Has("maxZ");
@@ -1406,7 +1411,7 @@ Napi::Value GeodeChunk(const Napi::CallbackInfo &info)
 {
     Napi::Env env = info.Env();
     Napi::Object args = info[0].As<Napi::Object>();
-    const std::string version = args.Has("version") ? args.Get("version").As<Napi::String>().Utf8Value() : "26.3";
+    const std::string version = args.Has("version") ? args.Get("version").As<Napi::String>().Utf8Value() : "26.4";
     const int64_t seed = readSeed(args.Get("seed"), true);
     const int x = args.Get("x").As<Napi::Number>().Int32Value();
     const int z = args.Get("z").As<Napi::Number>().Int32Value();

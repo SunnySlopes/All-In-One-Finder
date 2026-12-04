@@ -70,7 +70,10 @@ struct PlacedFeature {
     int type;
     int x;
     int z;
-    int variant; // 0 default; 1 end-city ship / abandoned-camp copper chest
+    int variant; // 0 default; 1 end-city ship / abandoned-camp copper chest / fossil diamond
+    /** World Y when known (overworld fossils). */
+    bool hasY = false;
+    int y = 0;
     /** Terrain height gate failed (pyramid/jungle/well/mansion); still shown translucent. */
     bool heightRejected = false;
     bool hasFrame = false;
@@ -102,6 +105,11 @@ struct TileImage {
      * the column has no liquid at/below the sample cut (sea, lava sea, aquifer).
      */
     std::vector<int16_t> liquidY;
+    /**
+     * Fluid kind per pixel matching liquidY (layer > 0 at 1:1): 0 none, 1 water,
+     * 2 lava. Required so aquifer lava above the -55 lava-sea can be labelled.
+     */
+    std::vector<uint8_t> liquidKind;
     /** Cave opening mask per 4x4 cell (0 none, 1 dry, 2 water, 3 lava), layer 2 at 1:1. */
     std::vector<uint8_t> cave;
     /** Highest fluid surface per 4x4 cell for layer 2 openings; no-fluid sentinel otherwise. */

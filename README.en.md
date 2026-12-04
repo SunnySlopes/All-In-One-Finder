@@ -154,6 +154,7 @@ Notes:
 
 1. Add No Slime Chunks searcher
 2. Add Dungeon searcher
+3. Add Windows/Linux/Mac package
 
 ## License
 

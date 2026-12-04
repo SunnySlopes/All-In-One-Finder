@@ -49,6 +49,7 @@ const LARGE_RANGE_HALF = 32768;
 
 /** 每个引擎档位只显示一行；标签里的地图版本用于结果跳图。 */
 const VERSION_GROUPS = [
+  { engine: '26.4', map: '26.4', label: '26.4+' },
   { engine: '26.3', map: '26.3', label: '26.3' },
   { engine: '26.2', map: '26.2', label: '1.21.9~26.2' },
   { engine: '1.21.6', map: '1.21.6', label: '1.21.5~1.21.8' },
@@ -143,8 +144,8 @@ export class GeodePanel {
   private lastStatus: GeodeStatus | null = null;
   private shownError = '';
   private searchView: GeodeView = {
-    version: '26.3',
-    mapVersion: '26.3',
+    version: '26.4',
+    mapVersion: '26.4',
     listMode: false,
     minX: DEFAULT_MIN,
     maxX: DEFAULT_MAX,
@@ -341,11 +342,11 @@ export class GeodePanel {
       (group) => `<option value="${group.engine}">${group.label}</option>`,
     ).join('');
     if (VERSION_GROUPS.some((group) => group.engine === previous)) this.version.value = previous;
-    else this.version.value = '26.3';
+    else this.version.value = '26.4';
   }
 
   private selectedVersion(): string {
-    return this.version.value || '26.3';
+    return this.version.value || '26.4';
   }
 
   private selectedMapVersion(): string {

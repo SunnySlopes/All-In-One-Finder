@@ -50,25 +50,29 @@ static inline void rn_getVoronoiCell(uint64_t sha, int a, int b, int c,
     *z = (((s >> 24) & 1023) - 512) * 36;
 }
 
-/* ---- 取自 river-native cubiomes/biomenoise.c ---- */
-/* 八组版本表已核对：非洞穴叶的深度仅为 0 或 10000，四类洞穴使用下列参数框。 */
+/* ---- 取自 river-native cubiomes/biomenoise.c，并按 26.4-rc-1 OverworldBiomeBuilder 补 ice_caves ---- */
+/* 非洞穴叶的深度仅为 0 或 10000；洞穴参数框与原版 addUndergroundBiome / addBottomBiome 对齐。 */
 int climateCaveBiome(int mc, const uint64_t np[6])
 {
-    if (mc < MC_1_18 || mc > MC_26_3)
+    if (mc < MC_1_18 || mc > MC_26_4)
         return none;
-    static const int32_t boxes[4][6][2] = {
+    /* dripstone, lush, deep_dark, sulfur, ice_caves(26.4+) */
+    static const int32_t boxes[5][6][2] = {
         {{-10000,10000},{-10000,10000},{8000,10000},{-10000,10000},{2000,9000},{-10000,10000}},
         {{-10000,10000},{7000,10000},{-10000,10000},{-10000,10000},{2000,9000},{-10000,10000}},
         {{-10000,10000},{-10000,10000},{-10000,10000},{-10000,-3750},{11000,11000},{-10000,10000}},
-        {{-10000,10000},{-10000,10000},{-1900,5500},{4500,10000},{2000,9000},{-11000,-8500}}
+        {{-10000,10000},{-10000,10000},{-1900,5500},{4500,10000},{2000,9000},{-11000,-8500}},
+        /* temp -1..-0.8, humid -1..0.7, cont deepOcean..ocean (-1.05..-0.19),
+           erosion full, depth 0.2..0.9, weirdness 0.5..1.1 */
+        {{-10000,-8000},{-10000,7000},{-10500,-1900},{-10000,10000},{2000,9000},{5000,11000}}
     };
-    static const int ids[4] = {dripstone_caves,lush_caves,deep_dark,sulfur_caves};
+    static const int ids[5] = {dripstone_caves,lush_caves,deep_dark,sulfur_caves,ice_caves};
     int64_t depth = (int64_t)np[NP_DEPTH];
     uint64_t a = depth*(uint64_t)depth;
     uint64_t b = (depth-10000)*(uint64_t)(depth-10000);
     uint64_t best = a < b ? a : b;
     int selected = none;
-    int count = mc >= MC_26_2 ? 4 : mc >= MC_1_19_2 ? 3 : 2;
+    int count = mc >= MC_26_4 ? 5 : mc >= MC_26_2 ? 4 : mc >= MC_1_19_2 ? 3 : 2;
     for (int cave = 0; cave < count; cave++)
     {
         uint64_t distance = 0;

@@ -4,9 +4,11 @@
 #include "cubiomes/biomenoise.h"
 #include "cubiomes/features/end_city.h"
 #include "cubiomes/features/fortress.h"
+#include "cubiomes/features/overworld_fossil.h"
 #include "cubiomes/features/stronghold.h"
 #include "cubiomes/finders.h"
 #include "cubiomes/generator.h"
+#include "cubiomes/terrainnoise.h"
 #include "cubiomes/util.h"
 
 #include "loots/bastion.h"
@@ -270,7 +272,7 @@ const int kVersions[] = {
     MC_1_10_2,  MC_1_11_2,  MC_1_12_2,  MC_1_13_2,  MC_1_14_4,  MC_1_15_2,
     MC_1_16_1,  MC_1_16_5,  MC_1_17_1,  MC_1_18_2,  MC_1_19_2,  MC_1_19_4,
     MC_1_20_6,  MC_1_21_1,  MC_1_21_3,  MC_1_21_4,  MC_1_21_5,  MC_1_21_6,
-    MC_1_21_9,  MC_1_21_11, MC_26_1,    MC_26_2,    MC_26_3,
+    MC_1_21_9,  MC_1_21_11, MC_26_1,    MC_26_2,    MC_26_3,    MC_26_4,
 };
 
 struct FeatureDef {
@@ -300,6 +302,8 @@ const FeatureDef kFeatures[] = {
     {Trial_Chambers, "trial_chambers", DIM_OVERWORLD},
     {Abandoned_Camp, "abandoned_camp", DIM_OVERWORLD},
     {Stronghold, "stronghold", DIM_OVERWORLD},
+    /** Overworld fossils (coal + diamond); not a cubiomes StructureType. */
+    {111, "fossil", DIM_OVERWORLD},
     // Ancient-city ward/silence/swift-sneak/golden-apple are no longer separate
     // checkboxes; they all live under the single "show loot" switch (dim = -1).
     {110, "loot_markers", -1},
@@ -541,7 +545,7 @@ void addGeneric(std::vector<PlacedFeature> &out, int type, int mc, uint64_t seed
                 if (sv.abandoned) variant = 1;
             } else if (type == End_City) {
                 if (!endNoiseReady) {
-                    initSurfaceNoise(&endNoise, DIM_END, seed);
+                    initSurfaceNoise(&endNoise, DIM_END, seed, mc);
                     endNoiseReady = true;
                 }
                 if (!isViableEndCityTerrain(&gGen, &endNoise, pos.x, pos.z)) continue;
@@ -594,6 +598,83 @@ void addGeneric(std::vector<PlacedFeature> &out, int type, int mc, uint64_t seed
     }
 }
 
+/** Custom feature id for overworld fossils (see kFeatures). */
+constexpr int kFossilFeatureId = 111;
+
+void pushFossil(std::vector<PlacedFeature> &out, const FossilVariant &v, int x0, int z0, int x1, int z1)
+{
+    // Match geode's AABB: rotation remaps the template corner into min/max.
+    const int rot = v.rot;
+    const int sx = v.sx;
+    const int sz = v.sz;
+    const int bx0 = (rot == 1 || rot == 2) ? v.pos.x - sx + 1 : v.pos.x;
+    const int bz0 = (rot == 2 || rot == 3) ? v.pos.z - sz + 1 : v.pos.z;
+    const int bx1 = bx0 + sx - 1;
+    const int bz1 = bz0 + sz - 1;
+    const int cx = (bx0 + bx1) / 2;
+    const int cz = (bz0 + bz1) / 2;
+    if (cx < x0 || cx > x1 || cz < z0 || cz > z1) return;
+    PlacedFeature placed{};
+    placed.type = kFossilFeatureId;
+    placed.x = cx;
+    placed.z = cz;
+    placed.variant = v.type == Diamond_Fossil ? 1 : 0;
+    placed.hasY = true;
+    placed.y = v.pos.y;
+    out.push_back(placed);
+}
+
+void addOverworldFossils(std::vector<PlacedFeature> &out, int mc, uint64_t seed, uint32_t flags, int x0,
+                         int z0, int x1, int z1)
+{
+    if (mc < MC_1_18) return;
+
+    int cx0 = (int)std::floor(x0 / 16.0);
+    int cz0 = (int)std::floor(z0 / 16.0);
+    int cx1 = (int)std::floor(x1 / 16.0);
+    int cz1 = (int)std::floor(z1 / 16.0);
+    if (cx1 < cx0 || cz1 < cz0) return;
+
+    // Match geode/treasure: when the view is huge, scan a centre window instead
+    // of returning nothing (1:32 structure zoom easily exceeds 192×192 chunks).
+    constexpr int kMaxSide = 192;
+    const long long chunkArea = (long long)(cx1 - cx0 + 1) * (cz1 - cz0 + 1);
+    if (chunkArea > (long long)kMaxSide * kMaxSide) {
+        const int midX = (cx0 + cx1) / 2;
+        const int midZ = (cz0 + cz1) / 2;
+        int n0x = midX - kMaxSide / 2;
+        int n1x = n0x + kMaxSide - 1;
+        int n0z = midZ - kMaxSide / 2;
+        int n1z = n0z + kMaxSide - 1;
+        if (n0x < cx0) n0x = cx0;
+        if (n1x > cx1) n1x = cx1;
+        if (n0z < cz0) n0z = cz0;
+        if (n1z > cz1) n1z = cz1;
+        cx0 = n0x;
+        cx1 = n1x;
+        cz0 = n0z;
+        cz1 = n1z;
+    }
+
+    TerrainNoise tn{};
+    setupTerrainNoise(&tn, mc, flags);
+    initTerrainNoise(&tn, seed, DIM_OVERWORLD);
+
+    StructureSaltConfig coal{}, diamond{};
+    if (!getOverworldFossilSalt(Coal_Fossil, mc, desert, &coal)) return;
+    const bool haveDiamond = getOverworldFossilSalt(Diamond_Fossil, mc, desert, &diamond) != 0;
+
+    for (int cz = cz0; cz <= cz1; ++cz) {
+        for (int cx = cx0; cx <= cx1; ++cx) {
+            FossilVariant variant{};
+            if (isViableOverworldFossil(cx, cz, Coal_Fossil, &tn, coal, &variant))
+                pushFossil(out, variant, x0, z0, x1, z1);
+            if (haveDiamond && isViableOverworldFossil(cx, cz, Diamond_Fossil, &tn, diamond, &variant))
+                pushFossil(out, variant, x0, z0, x1, z1);
+        }
+    }
+}
+
 void addEndGateways(std::vector<PlacedFeature> &out, int mc, uint64_t seed, int x0, int z0, int x1, int z1)
 {
     // Three marker variants:
@@ -609,7 +690,7 @@ void addEndGateways(std::vector<PlacedFeature> &out, int mc, uint64_t seed, int 
     EndNoise en{};
     setEndSeed(&en, mc, seed);
     SurfaceNoise sn{};
-    initSurfaceNoise(&sn, DIM_END, seed);
+    initSurfaceNoise(&sn, DIM_END, seed, mc);
     for (int i = 0; i < 20; i++) {
         // Only emit outer-island landing points. The 20 central source gates
         // collapse into one blob on the icon map, so (matching cubiomes-viewer)
@@ -1139,7 +1220,9 @@ std::vector<PlacedFeature> featuresInView(int mc, uint64_t seed, int dim, uint32
         // decorator feature (getStructurePos rarity branch, 1/700, end_highlands),
         // i.e. the End's natural gateway distribution; the 20 dragon-kill gates
         // are emitted by addEndGateways instead.
-        if (def.id == Stronghold || def.id == Mineshaft || def.id < 0) continue;
+        if (def.id == Stronghold || def.id == Mineshaft || def.id == kFossilFeatureId ||
+            def.id < 0)
+            continue;
         addGeneric(out, def.id, mc, seed, dim, flags, x0, z0, x1, z1);
     }
 
@@ -1173,6 +1256,9 @@ std::vector<PlacedFeature> featuresInView(int mc, uint64_t seed, int dim, uint32
     // Mineshafts are chunk decorators and must be scanned chunk by chunk. The
     // old 96x96 cap hid them at every zoom except the closest one; 640x640 still
     // bounds the scan while covering normal 1:4 and 1:8 viewports.
+    if (dim == DIM_OVERWORLD && wanted(types, kFossilFeatureId))
+        addOverworldFossils(out, mc, seed, flags, x0, z0, x1, z1);
+
     if (dim == DIM_OVERWORLD && wanted(types, Mineshaft) && chunkArea > 0 &&
         chunkArea <= 640LL * 640LL) {
         const int cx = (int)std::floor(x0 / 16.0);

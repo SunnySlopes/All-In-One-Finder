@@ -50,13 +50,14 @@ export function lowyJumpMc(tier: LowyUiVersion, current: string): string | undef
   if (tier === 'pre') {
     return jumpIfOutside(current, (v) => atMost(v, [26, 1, 0]), '26.1');
   }
-  return jumpIfOutside(current, (v) => atLeast(v, [26, 2, 0]), '26.3');
+  return jumpIfOutside(current, (v) => atLeast(v, [26, 2, 0]), '26.4');
 }
 
 /** Resolve cubiomes mc id for cave/river sulfur|pre tiers (engine lookup, not display). */
 export function resolveLowyMc(ui: LowyUiVersion, versions: McVersion[]): number {
   if (ui === 'sulfur') {
     const hit =
+      versions.find((item) => item.name === '26.4') ||
       versions.find((item) => item.name === '26.3') ||
       versions.find((item) => item.name === '26.2') ||
       versions[versions.length - 1];
@@ -93,7 +94,7 @@ export function slimeLikeJumpMc(tier: SlimeLikeTier, current: string): string | 
       '26.1',
     );
   }
-  return jumpIfOutside(current, (v) => atLeast(v, [26, 2, 0]), '26.3');
+  return jumpIfOutside(current, (v) => atLeast(v, [26, 2, 0]), '26.4');
 }
 
 export function witchGroupFromSlimeLike(tier: SlimeLikeTier): 0 | 1 | 2 {
@@ -129,7 +130,7 @@ export function trialJumpMc(tier: TrialVersionTier, current: string): string | u
   if (tier === 'modern') {
     return jumpIfOutside(current, (v) => atLeast(v, [1, 21, 2]) && atMost(v, [26, 2, 0]), '26.2');
   }
-  return jumpIfOutside(current, (v) => atLeast(v, [26, 3, 0]), '26.3');
+  return jumpIfOutside(current, (v) => atLeast(v, [26, 3, 0]), '26.4');
 }
 
 /* ---- Flower: legacy | latest ---- */
@@ -146,13 +147,14 @@ export function flowerJumpMc(tier: FlowerVersionTier, current: string): string |
   if (tier === 'legacy') {
     return jumpIfOutside(current, (v) => atMost(v, [1, 21, 3]), '1.21.3');
   }
-  return jumpIfOutside(current, (v) => atLeast(v, [1, 21, 4]), '26.3');
+  return jumpIfOutside(current, (v) => atLeast(v, [1, 21, 4]), '26.4');
 }
 
 /* ---- Geode: engine version keys ---- */
 
 const GEODE_RANGES: { engine: string; min: VersionTuple; max: VersionTuple; map: string }[] = [
-  { engine: '26.3', min: [26, 3, 0], max: [99, 0, 0], map: '26.3' },
+  { engine: '26.4', min: [26, 4, 0], max: [99, 0, 0], map: '26.4' },
+  { engine: '26.3', min: [26, 3, 0], max: [26, 3, 0], map: '26.3' },
   { engine: '26.2', min: [1, 21, 9], max: [26, 2, 0], map: '26.2' },
   { engine: '1.21.6', min: [1, 21, 5], max: [1, 21, 8], map: '1.21.6' },
   { engine: '1.21.4', min: [1, 21, 2], max: [1, 21, 4], map: '1.21.4' },
@@ -165,11 +167,11 @@ const GEODE_RANGES: { engine: string; min: VersionTuple; max: VersionTuple; map:
 
 export function geodeEngineFromMap(mapName: string): string {
   const v = versionTuple(mapName);
-  if (!v) return '26.3';
+  if (!v) return '26.4';
   for (const range of GEODE_RANGES) {
     if (inClosed(v, range.min, range.max)) return range.engine;
   }
-  return '26.3';
+  return '26.4';
 }
 
 export function geodeJumpMc(engine: string, current: string, mapTarget: string): string | undefined {
@@ -183,5 +185,5 @@ export function geodeJumpMc(engine: string, current: string, mapTarget: string):
 export function structureJumpMc(current: string): string | undefined {
   const v = versionTuple(current);
   if (v && (v[0] > 1 || (v[0] === 1 && v[1] >= 18))) return undefined;
-  return '26.3';
+  return '26.4';
 }

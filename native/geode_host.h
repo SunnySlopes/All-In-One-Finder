@@ -85,7 +85,7 @@ struct GeodeStatus {
 };
 
 struct GeodeRequest {
-    std::string version = "26.3";
+    std::string version = "26.4";
     int threads = 8;
     /** "terrain" (default) or "stone" (comparison only). */
     std::string model = "terrain";

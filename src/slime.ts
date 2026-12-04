@@ -36,7 +36,7 @@ export function slimeMapVersion(group: SlimeVersionGroup, current: string): stri
 }
 
 function resolveMc(group: SlimeVersionGroup, versions: McVersion[]): number | null {
-  const names = group === '1.18' ? ['1.18'] : group === 'middle' ? ['26.1', '1.21.11', '1.21.9'] : ['26.3', '26.2'];
+  const names = group === '1.18' ? ['1.18'] : group === 'middle' ? ['26.1', '1.21.11', '1.21.9'] : ['26.4', '26.3', '26.2'];
   for (const name of names) {
     const hit = versions.find((item) => item.name === name);
     if (hit) return hit.id;

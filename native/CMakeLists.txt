@@ -71,13 +71,12 @@ option(AIO_DOUBLE_MONUMENT_REFACTORED "doublemonument branch already renamed for
 # quadbase.c and xradv.c are intentionally absent:
 #   - quadbase.c: witch-hut quad search (getQuadHutCst/searchAll48/scanForQuads).
 #     Nothing in AIO or in cubiomes' own finders.c calls it.
-#   - xradv.c: a developer-only generator that emits xrms.h (already committed);
+#   - xradv.c: a developer-only generator that emits xrms.c (already committed);
 #     every function in it is static and nothing includes or calls the file.
-# Both used to be compiled and then dropped by --gc-sections, so removing them
-# only saves build time.
+# xrms.c / sin.c hold the large lookup tables previously inlined via headers.
 set(CUBI_ROOT_SOURCES
   finders.c carver.c generator.c layers.c biomenoise.c biomes.c noise.c
-  terrainnoise.c util.c
+  terrainnoise.c util.c xrms.c sin.c
 )
 set(CUBI_SOURCES "")
 foreach(src ${CUBI_ROOT_SOURCES})
@@ -87,14 +86,17 @@ endforeach()
 # 补丁版 biomenoise.c（那会改变 1.18–26.2 的既有结果），而是把 26.3 分支
 # 单独放进 cubiomes263_compat.c，旧版本继续使用共享子模块的基线实现。
 list(APPEND CUBI_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/cubiomes263_compat.c")
-file(GLOB CUBI_FEATURES "${CUBI}/features/*.c")
-# AIO never calls the loot generation API; keep the headers but do not compile
-# loot/** (it is ~1.5 MB of object code and none of it is reachable).
-# ore.c is excluded too: AIO never renders ore veins, and every non-inline entry
-# point it exports (getOreConfig/generateOres/...) has no caller. The ore.h
-# header is still included by util.c and mineshaft.c for its static inline RNG
-# helpers (absNextInt et al.), so only the translation unit is dropped.
-list(FILTER CUBI_FEATURES EXCLUDE REGEX "/ore\\.c$")
+# Explicit feature TUs only (no GLOB): AIO never compiles loot/** (~1.5 MB, no
+# callers) and never compiles ore.c (no ore overlay; ore.h stays as a header-only
+# RNG helper for util.c / mineshaft.c).
+set(CUBI_FEATURES
+  "${CUBI}/features/abandoned_camp.c"
+  "${CUBI}/features/end_city.c"
+  "${CUBI}/features/fortress.c"
+  "${CUBI}/features/mineshaft.c"
+  "${CUBI}/features/overworld_fossil.c"
+  "${CUBI}/features/stronghold.c"
+)
 list(APPEND CUBI_SOURCES ${CUBI_FEATURES})
 
 add_library(cubiomes_objs OBJECT ${CUBI_SOURCES})
@@ -332,6 +334,7 @@ endif()
 
 set(MONUMENT_C
   "${MULTI}/monument_search_core.c"
+  "${MULTI}/monument_pattern.c"
   "${DOUBLE}/monument_search_core.c"
 )
 if (NOT AIO_DOUBLE_MONUMENT_REFACTORED)

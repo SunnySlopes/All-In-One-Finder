@@ -70,7 +70,7 @@ export class SearchPanel {
   /** 开始搜索时快照的 tab / 种子列表模式 / 实际引擎版本，轮询时不再跟随当前页。 */
   private searchTab: SearcherId = 'LowYDripstoneCave';
   private searchListMode = false;
-  private searchMapVersion = '26.3';
+  private searchMapVersion = '26.4';
   private seedMode: SeedMode = 'single';
   private uiVersion: LowyUiVersion = 'sulfur';
   private supported = true;
@@ -600,7 +600,7 @@ export class SearchPanel {
     const listMode = !fastPage && this.seedMode === 'list';
     this.searchListMode = listMode;
     this.searchMapVersion =
-      this.versions.find((item) => item.id === box.mc)?.name ?? (this.uiVersion === 'pre' ? '26.1' : '26.3');
+      this.versions.find((item) => item.id === box.mc)?.name ?? (this.uiVersion === 'pre' ? '26.1' : '26.4');
     const boxArea = Math.max(0, box.maxX - box.minX + 1) * Math.max(0, box.maxZ - box.minZ + 1);
     /* 超大范围（> 20000001²）时，溶洞占比至少 90%；大坑不受此限制。 */
     const hugeArea = !fastPage && boxArea > 20000001 * 20000001;

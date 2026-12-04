@@ -40,7 +40,7 @@ const BORDER_AREAS: Record<
 };
 
 function resolveFortressMc(versions: McVersion[]): number | null {
-  const modern = versions.find((item) => item.name === '26.3');
+  const modern = versions.find((item) => item.name === '26.4') || versions.find((item) => item.name === '26.3');
   if (modern) return modern.id;
   const fallback = versions.find((item) => item.name === '26.2') || versions[versions.length - 1];
   return fallback ? fallback.id : null;

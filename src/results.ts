@@ -120,8 +120,8 @@ export class ResultsColumn {
   private trialRatio = 1 / 6;
   private geodeHits: GeodeHit[] = [];
   private geodeView: GeodeView = {
-    version: '26.3',
-    mapVersion: '26.3',
+    version: '26.4',
+    mapVersion: '26.4',
     listMode: false,
     minX: -16384,
     maxX: 16383,

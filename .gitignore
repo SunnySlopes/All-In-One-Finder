@@ -54,6 +54,9 @@ builder-debug.yml
 scripts/tmp-*
 scripts/scratch/
 test-results/
+# One-off native probes (prefer scripts/scratch/; this catches leftovers in native/)
+native/*probe*
+native/*_query.mjs
 
 # Native regression artifacts (written to test-results/ by `npm run regression`)
 native-regression-result.json

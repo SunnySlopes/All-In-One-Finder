@@ -236,7 +236,7 @@ export class FlowerPanel {
   }
 
   private mcFor(tier: FlowerVersionTier): number {
-    const name = tier === 'latest' ? '26.3' : '1.21.3';
+    const name = tier === 'latest' ? '26.4' : '1.21.3';
     const hit = this.versions.find((item) => item.name === name);
     // 应用版本表固定包含这两个版本；fallback 仅在版本尚未加载时生效。
     return hit?.id ?? (tier === 'latest' ? 35 : 27);

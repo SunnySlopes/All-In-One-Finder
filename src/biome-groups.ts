@@ -69,6 +69,7 @@ const TEMP_SCORE: Record<string, number> = {
   lush_caves: 250,
   deep_dark: 250,
   sulfur_caves: 250,
+  ice_caves: 250,
   // lukewarm / T3
   jungle: 3750,
   sparse_jungle: 3750,
@@ -150,6 +151,7 @@ const CONT_SCORE: Record<string, number> = {
   lush_caves: 1650,
   deep_dark: 1650,
   sulfur_caves: 1650,
+  ice_caves: 1650,
 };
 
 /** Continentalness preset groups. */
@@ -242,7 +244,7 @@ export const CONTINENTALNESS_GROUPS: BiomeGroupDef[] = [
   {
     id: 'caves',
     labelKey: 'caves',
-    biomes: ['dripstone_caves', 'lush_caves', 'deep_dark', 'sulfur_caves'],
+    biomes: ['dripstone_caves', 'lush_caves', 'deep_dark', 'sulfur_caves', 'ice_caves'],
   },
 ];
 
@@ -341,7 +343,7 @@ export const TEMPERATURE_GROUPS: BiomeGroupDef[] = [
   {
     id: 'caves',
     labelKey: 'caves',
-    biomes: ['dripstone_caves', 'lush_caves', 'deep_dark', 'sulfur_caves'],
+    biomes: ['dripstone_caves', 'lush_caves', 'deep_dark', 'sulfur_caves', 'ice_caves'],
   },
 ];
 

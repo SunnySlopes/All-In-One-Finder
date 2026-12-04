@@ -37,6 +37,7 @@
 
 #include "cubiomes/biomenoise.h"
 #include "cubiomes/biomes.h"
+#include "cubiomes/finders.h"
 #include "cubiomes/generator.h"
 #include "cubiomes/noise.h"
 #include "cubiomes/rng.h"
@@ -70,6 +71,14 @@ constexpr int kLavaTopBlock = kLavaLevel - 1;
 constexpr uint8_t kLavaSeaR = 255, kLavaSeaG = 112, kLavaSeaB = 26;
 /** Dedicated aquifer / surface-water paint (ocean display colour; not per-biome). */
 constexpr uint8_t kAquiferWaterR = 0, kAquiferWaterG = 0, kAquiferWaterB = 112;
+/** Liquid overlay alphas when blending over shaded biome colour (premultiplied into RGB). */
+constexpr float kWaterBlendAlpha = 0.4f;
+constexpr float kLavaBlendAlpha = 0.6f;
+
+inline uint8_t blendChannel(uint8_t base, uint8_t overlay, float alpha)
+{
+    return static_cast<uint8_t>(std::min(255.0f, base * (1.0f - alpha) + overlay * alpha + 0.5f));
+}
 
 // --- layer policy --------------------------------------------------------
 // Only 1:1 ever renders terrain; 1:4 and coarser stay on the biome map.
@@ -203,11 +212,6 @@ bool genTileBiomes(Generator *gen, const TileSpec &tile, int blockY, std::vector
     return genBiomes(gen, biomes.data(), range) == 0;
 }
 
-inline bool waterBiome(int id)
-{
-    return isOceanic(id) || id == river || id == frozen_river;
-}
-
 void paintFlat(TileImage &out, const std::vector<int> &biomes, int sx, int sz)
 {
     out.rgba.assign(static_cast<size_t>(sx) * sz * 4, 0);
@@ -223,9 +227,9 @@ void paintFlat(TileImage &out, const std::vector<int> &biomes, int sx, int sz)
 }
 
 /**
- * Paint biome colour × hill shading. When `showLiquidSurface` is set, lava-sea
- * columns (and optional per-pixel liquidKind==lava/water) are drawn as flat
- * liquid. When unset, water biomes also receive hill shading so seabeds read.
+ * Paint biome colour × hill shading. When `showLiquidSurface` is set, only
+ * columns whose topmost content below the sample (liquidKind from loots) is
+ * water/lava get a translucent liquid tint — never by ocean/river biome alone.
  * `height` is always the solid top; liquid paint never rewrites it.
  *
  * liquidKind: 0 none, 1 water, 2 lava (optional; size sx*sz). When null, lava
@@ -251,46 +255,36 @@ void paintShaded(TileImage &out, const std::vector<int> &biomes, const std::vect
             const int h = height[index];
             const uint8_t kind = liquidKind ? (*liquidKind)[index] : 0;
             const bool lavaMarked = lavaSea ? (*lavaSea)[index] != 0 : h <= kLavaTopBlock;
-            if (showLiquidSurface && (kind == 2 || (kind == 0 && lavaMarked))) {
-                out.rgba[index * 4] = kLavaSeaR;
-                out.rgba[index * 4 + 1] = kLavaSeaG;
-                out.rgba[index * 4 + 2] = kLavaSeaB;
-                out.rgba[index * 4 + 3] = 255;
-                continue;
-            }
-            // Any aquifer / surface water uses one dedicated colour (not biome).
-            if (showLiquidSurface && kind == 1) {
-                out.rgba[index * 4] = aqR;
-                out.rgba[index * 4 + 1] = aqG;
-                out.rgba[index * 4 + 2] = aqB;
-                out.rgba[index * 4 + 3] = 255;
-                continue;
-            }
-            float light = 1.0f;
-            // Liquid-on: water biomes stay flat with the same aquifer colour.
-            // Liquid-off shades seabeds so underwater relief is visible.
-            const bool flatWater = showLiquidSurface && waterBiome(id);
-            if (flatWater) {
-                out.rgba[index * 4] = aqR;
-                out.rgba[index * 4 + 1] = aqG;
-                out.rgba[index * 4 + 2] = aqB;
-                out.rgba[index * 4 + 3] = 255;
-                continue;
-            }
+            const bool paintLava =
+                showLiquidSurface && (kind == 2 || (kind == 0 && lavaMarked));
+            // Water only when loots says the topmost below the cut is fluid.
+            const bool paintWater = showLiquidSurface && kind == 1;
+
             const int left = height[static_cast<size_t>(iz) * sx + xPrev];
             const int up = height[static_cast<size_t>(zPrev) * sx + ix];
             const int right = height[static_cast<size_t>(iz) * sx + xNext];
             const int down = height[static_cast<size_t>(zNext) * sx + ix];
             const double d0 = static_cast<double>(left) + static_cast<double>(up);
             const double d1 = static_cast<double>(right) + static_cast<double>(down);
-            light = static_cast<float>(1.0 + (d1 - d0) * gain);
+            float light = static_cast<float>(1.0 + (d1 - d0) * gain);
             light = std::min(kShadeMax, std::max(kShadeMin, light));
             unsigned char r = 0, g = 0, b = 0;
             biomeDisplayColor(id, r, g, b);
-            const float scale = light;
-            out.rgba[index * 4] = static_cast<uint8_t>(std::min(255.0f, r * scale));
-            out.rgba[index * 4 + 1] = static_cast<uint8_t>(std::min(255.0f, g * scale));
-            out.rgba[index * 4 + 2] = static_cast<uint8_t>(std::min(255.0f, b * scale));
+            uint8_t br = static_cast<uint8_t>(std::min(255.0f, r * light));
+            uint8_t bg = static_cast<uint8_t>(std::min(255.0f, g * light));
+            uint8_t bb = static_cast<uint8_t>(std::min(255.0f, b * light));
+            if (paintLava) {
+                br = blendChannel(br, kLavaSeaR, kLavaBlendAlpha);
+                bg = blendChannel(bg, kLavaSeaG, kLavaBlendAlpha);
+                bb = blendChannel(bb, kLavaSeaB, kLavaBlendAlpha);
+            } else if (paintWater) {
+                br = blendChannel(br, aqR, kWaterBlendAlpha);
+                bg = blendChannel(bg, aqG, kWaterBlendAlpha);
+                bb = blendChannel(bb, aqB, kWaterBlendAlpha);
+            }
+            out.rgba[index * 4] = br;
+            out.rgba[index * 4 + 1] = bg;
+            out.rgba[index * 4 + 2] = bb;
             out.rgba[index * 4 + 3] = 255;
         }
     }
@@ -298,20 +292,35 @@ void paintShaded(TileImage &out, const std::vector<int> &biomes, const std::vect
 
 /**
  * Topmost visible fluid in (solid, sampleY] via loots (any biome).
- * When `surfaceFastPath` is set, columns with solid >= sea level skip loots
- * (no surface sea / cave-floor flood above the solid top).
+ * `height` must be the true solid top (not fluid); liquidY is written separately
+ * so callers can keep both highest solid and highest liquid.
+ *
+ * Scan never starts above Y=255. surfaceFastPath caps at Y=62 and skips
+ * columns with solid >= sea level. When displayH / cave flood hints exist,
+ * prefer a single fluid probe at that Y and skip dry columns (displayH <= h).
  */
 void fillVisibleLiquidFromLoots(int mc, uint64_t seed, int blockX0, int blockZ0, int sx, int sz,
                                 int sampleY, const std::vector<int16_t> &height,
                                 std::vector<int16_t> &liquidY, std::vector<uint8_t> &liquidKind,
                                 const std::vector<uint8_t> *lavaSea = nullptr,
                                 const std::vector<int16_t> *displayH = nullptr,
-                                bool surfaceFastPath = false)
+                                bool surfaceFastPath = false,
+                                const std::vector<uint8_t> *cave = nullptr,
+                                const std::vector<int16_t> *floodY = nullptr,
+                                int cellSize = 4)
 {
     const size_t n = static_cast<size_t>(sx) * static_cast<size_t>(sz);
     liquidY.assign(n, static_cast<int16_t>(kNoFluidY));
     liquidKind.assign(n, 0);
-    const int yHiCap = std::min(sampleY, 319);
+    const int cellW = cellSize > 0 ? sx / cellSize : 0;
+    const bool useCaveHint = cave && floodY && cellW > 0 &&
+                             cave->size() >= static_cast<size_t>(cellW) * (sz / cellSize) &&
+                             floodY->size() == cave->size();
+
+    // Surface height never reaches 256+; ignore the empty 319..256 sky band.
+    const int yHiGlobal = surfaceFastPath ? std::min({sampleY, 255, kWaterY - 1})
+                                          : std::min(sampleY, 255);
+
     for (int iz = 0; iz < sz; ++iz) {
         for (int ix = 0; ix < sx; ++ix) {
             const size_t idx = static_cast<size_t>(iz) * sx + ix;
@@ -331,21 +340,53 @@ void fillVisibleLiquidFromLoots(int mc, uint64_t seed, int blockX0, int blockZ0,
             const int wx = blockX0 + ix;
             const int wz = blockZ0 + iz;
             const int yLo = h + 1;
-            for (int y = yHiCap; y >= yLo && y >= -64; --y) {
+            if (yLo > yHiGlobal) continue;
+
+            // Cave-cell flood hint (4×4): one probe at floodY when the opening
+            // is marked water/lava.
+            if (useCaveHint) {
+                const int ci = ix / cellSize;
+                const int cj = iz / cellSize;
+                const size_t cellIndex = static_cast<size_t>(cj) * cellW + ci;
+                const uint8_t opening = (*cave)[cellIndex];
+                const int fy = (*floodY)[cellIndex];
+                if ((opening == 2 || opening == 3) && fy > h && fy <= yHiGlobal && fy >= -64) {
+                    const int ft = loots::worldFluidType(mc, seed, wx, fy, wz);
+                    if (ft != 0) {
+                        liquidY[idx] = static_cast<int16_t>(fy);
+                        liquidKind[idx] = static_cast<uint8_t>(ft);
+                        continue;
+                    }
+                }
+            }
+
+            // Blocking display height is often the fluid surface itself.
+            const int dy = displayH ? (*displayH)[idx] : h;
+            if (dy > h && dy <= yHiGlobal && dy >= -64) {
+                const int ft = loots::worldFluidType(mc, seed, wx, dy, wz);
+                if (ft != 0) {
+                    liquidY[idx] = static_cast<int16_t>(dy);
+                    liquidKind[idx] = static_cast<uint8_t>(ft);
+                    continue;
+                }
+            }
+
+            // Dry floor: nothing above the solid top → no liquid scan.
+            if (!surfaceFastPath && dy <= h) continue;
+
+            // Short scan only through the open band under the cut / display.
+            int yHi = yHiGlobal;
+            if (dy > h) yHi = std::min(yHi, dy);
+            // Bound how far we walk through empty air above a seabed.
+            if (surfaceFastPath) yHi = std::min(yHi, std::max(yLo, kWaterY - 1));
+
+            for (int y = yHi; y >= yLo && y >= -64; --y) {
                 if (loots::worldSolid(mc, seed, wx, y, wz)) break;
                 const int ft = loots::worldFluidType(mc, seed, wx, y, wz);
                 if (ft != 0) {
                     liquidY[idx] = static_cast<int16_t>(y);
                     liquidKind[idx] = static_cast<uint8_t>(ft);
                     break;
-                }
-            }
-            if (liquidKind[idx] == 0 && displayH && (*displayH)[idx] > h) {
-                const int dy = (*displayH)[idx];
-                const int ft = loots::worldFluidType(mc, seed, wx, dy, wz);
-                if (ft != 0) {
-                    liquidY[idx] = static_cast<int16_t>(dy);
-                    liquidKind[idx] = static_cast<uint8_t>(ft);
                 }
             }
         }
@@ -689,12 +730,18 @@ void buildTerrainTile(TerrainWorker &worker, const TileSpec &tile, int blockY, b
         }
     }
     out.height.assign(worker.height.begin(), worker.height.end());
-    std::vector<uint8_t> liquidKind;
-    fillVisibleLiquidFromLoots(mc, seed, blockX0, blockZ0, sx, sz, blockY, worker.height,
-                               out.liquidY, liquidKind, clampToSampleY ? &lavaSea : nullptr,
-                               nullptr, /*surfaceFastPath=*/true);
+    // Surface fast path: skip loots when paint is off (hover may omit liquid Y).
+    if (showLiquidSurface) {
+        fillVisibleLiquidFromLoots(mc, seed, blockX0, blockZ0, sx, sz, blockY, worker.height,
+                                   out.liquidY, out.liquidKind, clampToSampleY ? &lavaSea : nullptr,
+                                   nullptr, /*surfaceFastPath=*/true);
+    } else {
+        const size_t n = static_cast<size_t>(sx) * static_cast<size_t>(sz);
+        out.liquidY.assign(n, static_cast<int16_t>(kNoFluidY));
+        out.liquidKind.assign(n, 0);
+    }
     paintShaded(out, worker.biomes, worker.height, sx, sz, kShadeGain, showLiquidSurface,
-                clampToSampleY ? &lavaSea : nullptr, &liquidKind);
+                clampToSampleY ? &lavaSea : nullptr, &out.liquidKind);
     if (!withCaves) {
         out.cave.clear();
         out.floodY.clear();
@@ -731,6 +778,7 @@ void buildTerrainTileLootsFull(TerrainWorker &worker, const TileSpec &tile, int 
                                      displayH.data(), lavaSea.data(), out.cave.data(),
                                      out.floodY.data());
 
+    // Solid floor only — never the fluid surface — so height and liquidY stay distinct.
     worker.height.assign(pixels, -64);
     for (int iz = 0; iz < sz; ++iz) {
         for (int ix = 0; ix < sx; ++ix) {
@@ -740,14 +788,18 @@ void buildTerrainTileLootsFull(TerrainWorker &worker, const TileSpec &tile, int 
         }
     }
 
-    std::vector<uint8_t> liquidKind;
-    fillVisibleLiquidFromLoots(mc, seed, blockX0, blockZ0, sx, sz, blockY, worker.height,
-                               out.liquidY, liquidKind, &lavaSea, &displayH,
-                               /*surfaceFastPath=*/false);
+    if (showLiquidSurface) {
+        fillVisibleLiquidFromLoots(mc, seed, blockX0, blockZ0, sx, sz, blockY, worker.height,
+                                   out.liquidY, out.liquidKind, &lavaSea, &displayH,
+                                   /*surfaceFastPath=*/false, &out.cave, &out.floodY, kCellSize);
+    } else {
+        out.liquidY.assign(pixels, static_cast<int16_t>(kNoFluidY));
+        out.liquidKind.assign(pixels, 0);
+    }
 
     out.height.assign(worker.height.begin(), worker.height.end());
     paintShaded(out, worker.biomes, worker.height, sx, sz, kShadeGain, showLiquidSurface,
-                &lavaSea, &liquidKind);
+                &lavaSea, &out.liquidKind);
 }
 
 /**
@@ -797,12 +849,32 @@ void buildTerrainTileHybridCaves(TerrainWorker &worker, const TileSpec &tile, in
         }
     }
 
-    std::vector<uint8_t> liquidKind;
-    fillVisibleLiquidFromLoots(mc, seed, blockX0, blockZ0, sx, sz, blockY, worker.height,
-                               out.liquidY, liquidKind, &lavaSea, nullptr,
-                               /*surfaceFastPath=*/false);
+    const size_t pixels = static_cast<size_t>(sx) * sz;
+    if (showLiquidSurface) {
+        if (out.liquidY.size() != pixels)
+            out.liquidY.assign(pixels, static_cast<int16_t>(kNoFluidY));
+        if (out.liquidKind.size() != pixels) out.liquidKind.assign(pixels, 0);
+        std::vector<int16_t> liq;
+        std::vector<uint8_t> kinds;
+        // height[] is solid-only; liquidY stays separate (highest solid + highest liquid).
+        fillVisibleLiquidFromLoots(mc, seed, blockX0, blockZ0, sx, sz, blockY, worker.height, liq,
+                                   kinds, &lavaSea, nullptr, /*surfaceFastPath=*/false);
+        for (size_t i = 0; i < pixels; ++i) {
+            if (needLoots[i]) {
+                out.liquidY[i] = liq[i];
+                out.liquidKind[i] = kinds[i];
+            } else {
+                const int ly = out.liquidY[i];
+                if (ly == kNoFluidY) out.liquidKind[i] = 0;
+                else if (out.liquidKind[i] == 0) {
+                    // Keep loots kind when surface fill already set it; else infer lava sea.
+                    out.liquidKind[i] = ly <= kLavaTopBlock ? 2 : 1;
+                }
+            }
+        }
+    }
     paintShaded(out, worker.biomes, worker.height, sx, sz, kShadeGain, showLiquidSurface,
-                &lavaSea, &liquidKind);
+                &lavaSea, showLiquidSurface ? &out.liquidKind : nullptr);
 
     // Reclassify cave openings on 4×4 cells that touch a loots column.
     const size_t cells = static_cast<size_t>(cellW) * cellH;
@@ -964,7 +1036,7 @@ void paintNetherShaded(TileImage &out, const std::vector<int> &biomes, const std
  * topmost solid at or below that Y. End sampleY >= 75 uses a full column.
  */
 void buildDimTerrainTile(TerrainWorker &worker, const TileSpec &tile, int blockY, int dim, int mc,
-                         bool showLiquidSurface, TileImage &out)
+                         uint64_t seed, bool showLiquidSurface, TileImage &out)
 {
     TerrainNoise *tn = worker.tn.get();
     const int sx = tile.sx;
@@ -1055,10 +1127,35 @@ void buildDimTerrainTile(TerrainWorker &worker, const TileSpec &tile, int blockY
         }
     }
 
+    // Small outer End islands come from surface noise, not density sampling.
+    // Raise the density heightmap where island height is higher (cubiomes mapEndIslandHeight).
+    if (isEnd) {
+        EndNoise en{};
+        setEndSeed(&en, mc, seed);
+        std::vector<float> islandH(static_cast<size_t>(sx) * static_cast<size_t>(sz));
+        for (size_t i = 0; i < islandH.size(); ++i) {
+            islandH[i] = static_cast<float>(worker.height[i]);
+        }
+        mapEndIslandHeight(islandH.data(), &en, seed, blockX0, blockZ0, sx, sz, 1);
+        for (size_t i = 0; i < islandH.size(); ++i) {
+            if (islandH[i] < 0.0f) {
+                worker.height[i] = static_cast<int16_t>(kVoidSentinel);
+                continue;
+            }
+            int h = static_cast<int>(std::floor(static_cast<double>(islandH[i])));
+            if (!fullSurface && h > sampleY) {
+                h = sampleY;
+            }
+            worker.height[i] = static_cast<int16_t>(h);
+        }
+    }
+
     out.height.assign(worker.height.begin(), worker.height.end());
     out.cave.clear();
     out.floodY.clear();
-    out.liquidY.assign(static_cast<size_t>(sx) * sz, static_cast<int16_t>(kNoFluidY));
+    const size_t dimPixels = static_cast<size_t>(sx) * sz;
+    out.liquidY.assign(dimPixels, static_cast<int16_t>(kNoFluidY));
+    out.liquidKind.assign(dimPixels, 0);
     if (isEnd) {
         paintTwoTone(out, worker.height, sx, sz, kShadeGain, endSolidR, endSolidG, endSolidB,
                      endEmptyR, endEmptyG, endEmptyB, kVoidSentinel);
@@ -1068,6 +1165,7 @@ void buildDimTerrainTile(TerrainWorker &worker, const TileSpec &tile, int blockY
             const int h = out.height[i];
             if (h < kNetherLavaY) {
                 out.liquidY[i] = static_cast<int16_t>(kNetherLavaY);
+                out.liquidKind[i] = 2;
             }
         }
         if (showLiquidSurface) {
@@ -1080,13 +1178,6 @@ void buildDimTerrainTile(TerrainWorker &worker, const TileSpec &tile, int blockY
                     const int xNext = ix + 1 < sx ? ix + 1 : ix;
                     const size_t index = static_cast<size_t>(iz) * sx + ix;
                     const int h = out.height[index];
-                    if (out.liquidY[index] != kNoFluidY) {
-                        out.rgba[index * 4] = kLavaSeaR;
-                        out.rgba[index * 4 + 1] = kLavaSeaG;
-                        out.rgba[index * 4 + 2] = kLavaSeaB;
-                        out.rgba[index * 4 + 3] = 255;
-                        continue;
-                    }
                     if (h <= kVoidSentinel) {
                         out.rgba[index * 4] = voidR;
                         out.rgba[index * 4 + 1] = voidG;
@@ -1108,9 +1199,17 @@ void buildDimTerrainTile(TerrainWorker &worker, const TileSpec &tile, int blockY
                     light = std::min(kShadeMax, std::max(kShadeMin, light));
                     unsigned char r = 0, g = 0, b = 0;
                     biomeDisplayColor(worker.biomes[index], r, g, b);
-                    out.rgba[index * 4] = static_cast<uint8_t>(std::min(255.0f, r * light));
-                    out.rgba[index * 4 + 1] = static_cast<uint8_t>(std::min(255.0f, g * light));
-                    out.rgba[index * 4 + 2] = static_cast<uint8_t>(std::min(255.0f, b * light));
+                    uint8_t br = static_cast<uint8_t>(std::min(255.0f, r * light));
+                    uint8_t bg = static_cast<uint8_t>(std::min(255.0f, g * light));
+                    uint8_t bb = static_cast<uint8_t>(std::min(255.0f, b * light));
+                    if (out.liquidY[index] != kNoFluidY) {
+                        br = blendChannel(br, kLavaSeaR, kLavaBlendAlpha);
+                        bg = blendChannel(bg, kLavaSeaG, kLavaBlendAlpha);
+                        bb = blendChannel(bb, kLavaSeaB, kLavaBlendAlpha);
+                    }
+                    out.rgba[index * 4] = br;
+                    out.rgba[index * 4 + 1] = bg;
+                    out.rgba[index * 4 + 2] = bb;
                     out.rgba[index * 4 + 3] = 255;
                 }
             }
@@ -1135,9 +1234,11 @@ void fillFallback(TileImage &out, const std::vector<int> &biomes, int sx, int sz
     if (layer > 0 && scale == 1) {
         out.height.assign(cells, static_cast<int16_t>(-64));
         out.liquidY.assign(cells, static_cast<int16_t>(kNoFluidY));
+        out.liquidKind.assign(cells, 0);
     } else {
         out.height.clear();
         out.liquidY.clear();
+        out.liquidKind.clear();
     }
     if (layer == 2 && scale == 1) {
         const size_t caveCells = static_cast<size_t>(sx / kCellSize) * (sz / kCellSize);
@@ -1197,7 +1298,8 @@ void renderTerrainTiles(int mc, uint64_t seed, int dim, uint32_t flags, int bloc
             }
             if (tile.scale == 1) {
                 if (dimTerrain) {
-                    buildDimTerrainTile(worker, tile, blockY, dim, mc, showLiquidSurface, image);
+                    buildDimTerrainTile(worker, tile, blockY, dim, mc, seed, showLiquidSurface,
+                                         image);
                 } else if (layer == MAP_LAYER_TERRAIN_CAVES) {
                     // y >= 256      : cubiomes surface caves
                     // 64 <= y < 256 : hybrid (surface first, loots on high columns)

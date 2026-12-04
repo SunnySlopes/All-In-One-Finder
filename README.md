@@ -154,6 +154,7 @@ npm run regression:compare  # 对比两份回归产物（基线 vs 本次）是�
 
 1. 无史莱姆区块搜索器
 2. 地牢搜索器
+3. Windows/Linux/Mac三端打包
 
 ## 许可
 

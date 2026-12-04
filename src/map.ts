@@ -84,6 +84,7 @@ const COLORS: Record<string, string> = {
   trail_ruins: '#a07a52',
   trial_chambers: '#d0a24a',
   abandoned_camp: '#c47a4a',
+  fossil: '#d8d0b8',
   stronghold: '#6d8f6d',
   slime_chunk: '#7ec850',
   spawn: '#f2f2f2',
@@ -411,6 +412,8 @@ interface CachedTile {
   height?: Int16Array;
   /** Visible liquid surface Y per pixel (layer > 0, 1:1); sentinel -32512 = none. */
   liquidY?: Int16Array;
+  /** Fluid kind per pixel matching liquidY: 0 none, 1 water, 2 lava. */
+  liquidKind?: Uint8Array;
   /** Cave opening class per 4x4 cell (layer 2, 1:1 only). */
   mask?: Uint8Array;
   /** Highest fluid surface per cell for openings (layer 2, 1:1 only). */
@@ -432,6 +435,8 @@ interface SelectedStructure {
   x: number;
   z: number;
   variant: number;
+  /** World Y when known (overworld fossils). */
+  y?: number;
   /** Cubiomes candidate rejected by terrain height gate. */
   heightRejected?: boolean;
   large?: Bounds3;
@@ -611,6 +616,7 @@ const ICONS: Record<string, string> = {
   trail_ruins: 'trails',
   trial_chambers: 'chambers',
   abandoned_camp: 'camp',
+  fossil: 'fossil',
   stronghold: 'stronghold',
   slime_chunk: 'slime',
   spawn: 'spawn',
@@ -767,7 +773,7 @@ export class MapView {
       </div>
       <div class="row" id="map-terrain-row">
         <label class="check-row"><input id="map-terrain" type="checkbox" /><span data-i18n="common.map.terrain"></span></label>
-        <label class="check-row" id="map-liquid-surface-row" hidden><input id="map-liquid-surface" type="checkbox" /><span data-i18n="common.map.liquidSurface"></span></label>
+        <label class="check-row" id="map-liquid-surface-row" hidden><input id="map-liquid-surface" type="checkbox" /><span data-i18n="common.map.fluidSurface"></span></label>
       </div>
       <div class="row" id="map-loot-row"></div>
       <div id="map-layer-hint" class="hint" hidden></div>
@@ -848,9 +854,10 @@ export class MapView {
     this.version.innerHTML = this.versions.map((item) => `<option value="${item.id}">${item.name}</option>`).join('');
     const hadSession = !!window.aio?.hasSession;
     const session = await this.loadSession();
+    // 无存档版本时默认展示最新档 26.4（下拉已按新到旧排列）。
     const preferred =
       (session?.version && this.findVersion(session.version)) ||
-      this.versions.find((item) => item.name === '26.3') ||
+      this.versions.find((item) => item.name === '26.4') ||
       this.versions[0];
     if (preferred) this.version.value = String(preferred.id);
     if (session) {
@@ -1294,7 +1301,7 @@ export class MapView {
           ? 'common.map.terrainHintEnd'
           : 'common.map.terrainHint';
     this.terrain.title = t(hintKey);
-    this.liquidSurface.title = t('common.map.liquidSurfaceHint');
+    this.liquidSurface.title = t('common.map.fluidSurfaceHint');
 
     const layer = this.terrainLayerFor(scale);
     const legendKey =
@@ -1670,6 +1677,8 @@ export class MapView {
     if (key === 'abandoned_camp' && variant === 1) return t('common.map.campCopperChest');
     if (key === 'end_city' && variant === 1) return t('common.map.endCityShip');
     if (key === 'igloo' && variant === 1) return t('common.map.iglooBasement');
+    // 主世界化石：variant 0 = 煤，1 = 钻石（native pushFossil）。
+    if (key === 'fossil') return t(variant === 1 ? 'common.map.fossilDiamond' : 'common.map.fossilCoal');
     // 全图唯一一个名称不同的折跃门：首个末地折跃门（其余都叫「折跃门」）。
     if (key === 'end_gateway' && variant === 1) return t('common.map.endGatewayFirst');
     // 堡垒遗迹 4 种起始池（variant 由 native 的 getVariant 给出）：
@@ -1709,6 +1718,7 @@ export class MapView {
       x: item.x,
       z: item.z,
       variant: item.variant ?? 0,
+      y: typeof item.y === 'number' ? item.y : undefined,
       heightRejected: !!item.heightRejected,
       details: 'none',
       cage,
@@ -1718,6 +1728,8 @@ export class MapView {
     const token = ++this.selectGen;
 
     if (feature.key === 'monument') {
+      selected.details = 'ready';
+    } else if (feature.key === 'fossil') {
       selected.details = 'ready';
     } else if (feature.key === 'trial_chambers') {
       if (!this.trialDetailAllowed()) {
@@ -1950,7 +1962,9 @@ export class MapView {
     this.infoCoords.textContent = `(${selected.x}, ${selected.z})`;
 
     const rows: string[] = [];
-    if (selected.large) {
+    if (selected.key === 'fossil' && typeof selected.y === 'number') {
+      rows.push(`<div>${escapeText(t('common.map.heightY', { y: selected.y }))}</div>`);
+    } else if (selected.large) {
       rows.push(`<div>${this.boxSizeText(selected.large)}</div>`);
     } else if (selected.key === 'swamp_hut') {
       if (selected.swampHut) {
@@ -2823,25 +2837,37 @@ export class MapView {
     }
     // Always report liquid surface when present (independent of the paint toggle).
     const dim = Number(this.dimension.value);
+    const cell = (iz >> 2) * CAVE_CELLS + (ix >> 2);
+    const opening = tile.mask ? tile.mask[cell] : 0;
     let liquid = tile.liquidY ? tile.liquidY[idx] : NO_LIQUID_Y;
+    let kind = tile.liquidKind ? tile.liquidKind[idx] : 0;
     if (liquid === NO_LIQUID_Y && tile.height) {
       // Fallback for older tiles / surface ocean inference from biome + solid.
       const solid = tile.height[idx];
-      if (dim === -1 && solid < NETHER_LAVA_Y) liquid = NETHER_LAVA_Y;
-      else if (dim === 0 && solid <= LAVA_TOP_BLOCK) liquid = LAVA_TOP_BLOCK;
+      if (dim === -1 && solid < NETHER_LAVA_Y) {
+        liquid = NETHER_LAVA_Y;
+        kind = 2;
+      } else if (dim === 0 && solid <= LAVA_TOP_BLOCK) {
+        liquid = LAVA_TOP_BLOCK;
+        kind = 2;
+      }
     }
     if (liquid !== NO_LIQUID_Y) {
-      const lava = dim === -1 || liquid <= LAVA_TOP_BLOCK;
+      // Prefer native kind; fall back to lava-sea / nether / cave-opening hints.
+      const lava =
+        kind === 2 ||
+        (kind !== 1 && (dim === -1 || liquid <= LAVA_TOP_BLOCK || opening === CAVE_LAVA));
       parts.push(t(lava ? 'common.map.lavaY' : 'common.map.waterY', { y: liquid }));
     }
     if (tile.mask && tile.floodY) {
-      const cell = (iz >> 2) * CAVE_CELLS + (ix >> 2);
-      const value = tile.mask[cell];
-      if (value === CAVE_WATER || value === CAVE_LAVA) {
+      if (opening === CAVE_WATER || opening === CAVE_LAVA) {
         const y = tile.floodY[cell];
-        const key = value === CAVE_LAVA ? 'common.map.lavaY' : 'common.map.waterY';
-        const text = t(key, { y });
-        parts.push(y < -54 ? `${text}${theoretical}` : text);
+        // Skip when liquidY already reported this same surface height.
+        if (liquid === NO_LIQUID_Y || y !== liquid) {
+          const key = opening === CAVE_LAVA ? 'common.map.lavaY' : 'common.map.waterY';
+          const text = t(key, { y });
+          parts.push(y < -54 ? `${text}${theoretical}` : text);
+        }
       }
     }
     return parts;
@@ -3152,9 +3178,11 @@ export class MapView {
         const rgbaStride = TILE_CELLS * TILE_CELLS * 4;
         const heightStride = layer > 0 && scale === 1 ? TILE_CELLS * TILE_CELLS * 2 : 0;
         const liquidStride = heightStride;
+        const liquidKindStride = heightStride ? TILE_CELLS * TILE_CELLS : 0;
         const maskStride = layer === 2 && scale === 1 ? CAVE_CELLS * CAVE_CELLS : 0;
         const floodStride = maskStride ? CAVE_CELLS * CAVE_CELLS * 2 : 0;
-        const perTile = rgbaStride + heightStride + liquidStride + maskStride + floodStride;
+        const perTile =
+          rgbaStride + heightStride + liquidStride + liquidKindStride + maskStride + floodStride;
         try {
           const buffer = await call<ArrayBuffer | Uint8Array>('renderTiles', {
             ...state,
@@ -3199,9 +3227,16 @@ export class MapView {
                   start + rgbaStride + heightStride + liquidStride,
                 ),
               );
+              tile.liquidKind = new Uint8Array(liquidKindStride);
+              tile.liquidKind.set(
+                bytes.subarray(
+                  start + rgbaStride + heightStride + liquidStride,
+                  start + rgbaStride + heightStride + liquidStride + liquidKindStride,
+                ),
+              );
             }
             if (maskStride) {
-              const maskStart = start + rgbaStride + heightStride + liquidStride;
+              const maskStart = start + rgbaStride + heightStride + liquidStride + liquidKindStride;
               tile.mask = new Uint8Array(maskStride);
               tile.mask.set(bytes.subarray(maskStart, maskStart + maskStride));
               tile.floodY = new Int16Array(CAVE_CELLS * CAVE_CELLS);
