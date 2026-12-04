@@ -514,6 +514,13 @@ function defaultYForDim(dim: number): number {
   return 256; // overworld surface-ish
 }
 
+/** Sample-Y clamp for the map Y box (wheel / typed values). */
+function clampSampleY(dim: number, y: number): number {
+  // Nether and End terrain sampling is 0..128; Overworld uses full noise range.
+  if (dim === -1 || dim === 1) return Math.min(128, Math.max(0, y));
+  return Math.min(320, Math.max(-64, y));
+}
+
 /** 地图页采样 Y 下拉预设（仅主世界）：常用地表与洞穴高度，输入框仍可手填任意值。 */
 const Y_PRESETS = [256, 128, 64, 48, 32, 16, 0, -16, -32, -40, -48, -52, -56, -60, -64];
 
@@ -1344,6 +1351,23 @@ export class MapView {
       this.onDimensionChange(this.getDim());
     });
     this.y.addEventListener('change', worldChanged);
+    // Mouse wheel over the Y box: ±1 (Shift: ±10). Works for OW / Nether / End.
+    this.y.addEventListener(
+      'wheel',
+      (event) => {
+        event.preventDefault();
+        const dim = Number(this.dimension.value);
+        const cur = Number(this.y.value);
+        const base = Number.isFinite(cur) ? cur : defaultYForDim(dim);
+        const step = event.shiftKey ? 10 : 1;
+        const next = clampSampleY(dim, base + (event.deltaY < 0 ? step : -step));
+        if (next === base && String(next) === this.y.value) return;
+        this.y.value = String(next);
+        if (!this.yMenu.hidden) this.renderYMenu();
+        this.y.dispatchEvent(new Event('change', { bubbles: true }));
+      },
+      { passive: false },
+    );
     /* 采样 Y 组合框：输入框始终可手填；下拉按钮只在主世界显示。
      * 选中预设后写回输入框并派发 change，与手填走同一条刷新路径。 */
     this.yToggle.addEventListener('click', (event) => {
