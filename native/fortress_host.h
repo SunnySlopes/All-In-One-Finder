@@ -37,6 +37,7 @@ struct FortressRequest {
     int minLong = 0;
     int minShort = 0;
     int minHeight = 0;
+    int skipBiomeFilter = 0;
     int minX = 0;
     int maxX = 0;
     int minZ = 0;

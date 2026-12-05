@@ -94,6 +94,7 @@ set(CUBI_FEATURES
   "${CUBI}/features/end_city.c"
   "${CUBI}/features/fortress.c"
   "${CUBI}/features/mineshaft.c"
+  "${CUBI}/features/ocean_ruin.c"
   "${CUBI}/features/overworld_fossil.c"
   "${CUBI}/features/stronghold.c"
 )

@@ -1553,6 +1553,7 @@ Napi::Value FortressSearchStart(const Napi::CallbackInfo &info)
     request.minLong = args.Has("minLong") ? args.Get("minLong").As<Napi::Number>().Int32Value() : 0;
     request.minShort = args.Has("minShort") ? args.Get("minShort").As<Napi::Number>().Int32Value() : 0;
     request.minHeight = args.Has("minHeight") ? args.Get("minHeight").As<Napi::Number>().Int32Value() : 16;
+    request.skipBiomeFilter = args.Has("skipBiomeFilter") && args.Get("skipBiomeFilter").As<Napi::Boolean>().Value() ? 1 : 0;
     request.minX = args.Get("minX").As<Napi::Number>().Int32Value();
     request.maxX = args.Get("maxX").As<Napi::Number>().Int32Value();
     request.minZ = args.Get("minZ").As<Napi::Number>().Int32Value();

@@ -115,6 +115,7 @@ void job(FortressRequest request)
             cfg.minLong = request.minLong;
             cfg.minShort = request.minShort > 0 ? request.minShort : request.minLong;
             cfg.minHeight = request.minHeight;
+            cfg.skipBiomeFilter = request.skipBiomeFilter;
 
             gProgress.current.store(0);
             gProgress.total.store(0);

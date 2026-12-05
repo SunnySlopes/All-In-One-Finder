@@ -75,6 +75,7 @@ export class FortressPanel {
   private spanShort = String(DEFAULT_SPAN_SHORT);
   private spanHeight = String(DEFAULT_SPAN_HEIGHT);
   private crossFilter = '2';
+  private skipBiome = false;
   private lastStatus: FortressStatus | null = null;
   private shownError = '';
 
@@ -157,6 +158,7 @@ export class FortressPanel {
       spanShort: this.spanShort,
       spanHeight: this.spanHeight,
       crossFilter: this.crossFilter,
+      skipBiome: this.skipBiome,
     };
   }
 
@@ -175,6 +177,7 @@ export class FortressPanel {
     if (typeof s.spanShort === 'string') this.spanShort = s.spanShort;
     if (typeof s.spanHeight === 'string') this.spanHeight = s.spanHeight;
     if (typeof s.crossFilter === 'string') this.crossFilter = s.crossFilter;
+    if (typeof s.skipBiome === 'boolean') this.skipBiome = s.skipBiome;
     applyForm(this.root, s);
     this.render();
     applyForm(this.root, s);
@@ -293,9 +296,16 @@ export class FortressPanel {
             <option value="4"${this.crossFilter === '4' ? ' selected' : ''} data-i18n="fortress.filter.quad"></option>
           </select>
         </div>
+        <label class="check-row">
+          <input id="f-skip-biome" type="checkbox"${this.skipBiome ? ' checked' : ''} />
+          <span data-i18n="fortress.skipBiome"></span>
+        </label>
         <div class="hint" data-i18n="fortress.crossHelp"></div>`;
       params.querySelector<HTMLSelectElement>('#f-filter')?.addEventListener('change', (event) => {
         this.crossFilter = (event.target as HTMLSelectElement).value;
+      });
+      params.querySelector<HTMLInputElement>('#f-skip-biome')?.addEventListener('change', (event) => {
+        this.skipBiome = (event.target as HTMLInputElement).checked;
       });
     } else {
       params.innerHTML = `
@@ -448,7 +458,9 @@ export class FortressPanel {
     if (this.mode === 'cross') {
       const filter = this.root.querySelector<HTMLSelectElement>('#f-filter');
       if (filter) this.crossFilter = filter.value;
+      this.skipBiome = !!this.root.querySelector<HTMLInputElement>('#f-skip-biome')?.checked;
       payload.crossFilter = Number(this.crossFilter || 2);
+      payload.skipBiomeFilter = this.skipBiome;
     } else {
       const minLong = Math.round(Number(this.root.querySelector<HTMLInputElement>('#f-long')?.value || 0));
       const minShort = this.spanSquare
