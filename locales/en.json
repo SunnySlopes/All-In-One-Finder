@@ -534,7 +534,7 @@
       "triple": "Triple",
       "quad": "Quadruple"
     },
-    "skipBiome": "Skip biome check",
+    "skipBiome": "Disable biome check",
     "minLong": "Min long edge",
     "minShort": "Min short edge",
     "spanSquare": "Square",
@@ -551,7 +551,7 @@
       "ne": "NE (+-)"
     },
     "areaTooLarge": "Search area must not exceed 262144 × 262144 equivalent area.",
-    "crossHelp": "Finds multi-crossing layouts in soul sand valleys. No other biomes allowed within 64 block radius from crossing center unless \"Skip biome check\" is selected.",
+    "crossHelp": "Finds multi-crossing layouts in soul sand valleys. No other biomes allowed within 64 block radius from crossing center unless \"Disable biome check\" is selected.",
     "crossRadius": "Radius {radius}",
     "spanHelp": "Finds nether fortresses whose large-range long/short edges and height all exceed the required minimums."
   },

@@ -73,6 +73,8 @@ interface MonumentState {
 interface FortressState {
   hits: FortressHit[];
   listMode: boolean;
+  /** 十字路口搜索时是否禁用群系检查；禁用则结果跳转不画半径 64 的圆。 */
+  skipBiome: boolean;
 }
 
 function displayFor(tab: SearcherId): Display | null {
@@ -145,6 +147,7 @@ export class ResultsColumn {
   private monumentTab: SearcherId | null = null;
   private fortressTab: SearcherId | null = null;
   private monumentBiomeCheck = true;
+  private fortressSkipBiome = false;
   private lowyStates: Partial<Record<SearcherId, LowyState>> = {};
   /** B1 model tag per low-Y tab, prepended to exported result files. */
   private lowyModels: Partial<Record<SearcherId, string>> = {};
@@ -570,34 +573,38 @@ export class ResultsColumn {
     this.display = 'monument';
   }
 
-  clearFortress(tab: SearcherId, listMode = false): void {
+  clearFortress(tab: SearcherId, listMode = false, skipBiome = false): void {
     this.fortressHits = [];
     this.fortressTab = tab;
+    this.fortressSkipBiome = skipBiome;
     this.listMode = listMode;
-    this.fortressStates[tab] = { hits: [], listMode };
+    this.fortressStates[tab] = { hits: [], listMode, skipBiome };
     this.listModeByTab[tab] = listMode;
     if (displayFor(this.viewTab) === 'fortress' || this.viewTab === 'map') this.display = 'fortress';
     this.map.clearSpawnCircles();
     this.paint();
   }
 
-  setFortressHits(hits: FortressHit[], tab: SearcherId): void {
-    const state = this.fortressStates[tab] ?? { hits: [], listMode: false };
+  setFortressHits(hits: FortressHit[], tab: SearcherId, skipBiome = false): void {
+    const state = this.fortressStates[tab] ?? { hits: [], listMode: false, skipBiome: false };
     state.hits = hits;
+    state.skipBiome = skipBiome;
     this.fortressStates[tab] = state;
     if (this.viewTab !== tab && this.viewTab !== 'map') return;
     this.fortressHits = hits;
     this.fortressTab = tab;
+    this.fortressSkipBiome = skipBiome;
     this.listMode = state.listMode;
     this.display = 'fortress';
     this.renderFortress();
   }
 
   private loadFortress(tab: SearcherId): void {
-    const state = this.fortressStates[tab] ?? { hits: [], listMode: false };
+    const state = this.fortressStates[tab] ?? { hits: [], listMode: false, skipBiome: false };
     this.fortressStates[tab] = state;
     this.fortressHits = state.hits;
     this.fortressTab = tab;
+    this.fortressSkipBiome = state.skipBiome;
     this.listMode = state.listMode;
     this.display = 'fortress';
   }
@@ -949,8 +956,11 @@ export class ResultsColumn {
   }
 
   private performFortressJump(hit: FortressHit): void {
-    this.spawnCheck.checked = true;
     const cross = this.fortressTab !== 'NetherFortressOverall';
+    // 十字路口的半径 64 圆表示群系检查范围；禁用群系检查时不画。
+    const showBiomeCircle = cross && !this.fortressSkipBiome;
+    const showCircles = cross ? showBiomeCircle : true;
+    this.spawnCheck.checked = showCircles;
     const radii = cross ? [64] : [128];
     const y = this.map.getY();
     const jump = () => {
@@ -963,9 +973,9 @@ export class ResultsColumn {
         dimension: -1,
         mcVersion: structureJumpMc(this.map.getVersionName()),
         features: ['fortress'],
-        spawnCircles: true,
-        spawnRadii: radii,
-        spawnLabel: cross ? t('fortress.crossRadius', { radius: 64 }) : undefined,
+        spawnCircles: showCircles,
+        spawnRadii: showCircles ? radii : undefined,
+        spawnLabel: showBiomeCircle ? t('fortress.crossRadius', { radius: 64 }) : undefined,
       });
     };
     requestAnimationFrame(jump);

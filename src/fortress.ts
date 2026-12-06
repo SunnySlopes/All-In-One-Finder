@@ -489,7 +489,7 @@ export class FortressPanel {
 
     try {
       await call('fortressSearchStart', payload);
-      this.results?.clearFortress(this.tab, listMode);
+      this.results?.clearFortress(this.tab, listMode, this.mode === 'cross' && this.skipBiome);
       this.running = true;
       this.paused = false;
       this.shownError = '';
@@ -524,7 +524,7 @@ export class FortressPanel {
         this.running = status.running;
         this.paused = status.paused;
         this.paintStatus(status);
-        this.results?.setFortressHits(status.hits, this.tab);
+        this.results?.setFortressHits(status.hits, this.tab, this.mode === 'cross' && this.skipBiome);
         if (status.done) {
           window.clearInterval(this.pollTimer);
           this.timer.stop();
