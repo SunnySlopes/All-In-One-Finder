@@ -18,6 +18,8 @@ import { BiomeColorPanel } from './biome-colors';
 import { ResultsColumn } from './results';
 import { RiverPanel } from './river';
 import { SearchPanel } from './search';
+import { DungeonPanel } from './dungeon';
+import { NoSlimePanel } from './noslime';
 import { SlimePanel } from './slime';
 import { TrialPanel } from './trial';
 import { WitchPanel } from './witch';
@@ -61,6 +63,8 @@ const sidebar = document.querySelector<HTMLElement>('#sidebar')!;
 const map = new MapView();
 const search = new SearchPanel();
 const slime = new SlimePanel();
+const noslime = new NoSlimePanel();
+const dungeon = new DungeonPanel();
 const witch = new WitchPanel();
 const flower = new FlowerPanel();
 const trial = new TrialPanel();
@@ -84,6 +88,12 @@ map.root.querySelector('#map-cmap-import')!.addEventListener('click', () => void
 map.root.querySelector('#map-cmap-export')!.addEventListener('click', () => void biomeColors.exportColormap());
 search.bindResults(results);
 slime.bindResults(results);
+noslime.bindResults(results);
+noslime.bindBiomeGroupScheme(
+  () => biomeColors.getScheme(),
+  (scheme) => void biomeColors.setScheme(scheme),
+);
+dungeon.bindResults(results);
 witch.bindResults(results);
 flower.bindResults(results);
 trial.bindResults(results);
@@ -115,6 +125,8 @@ function collectSearcherStates(): Record<string, unknown> {
   return {
     ...search.exportStates(),
     SlimeChunk: slime.exportState(),
+    NoSlimeChunk: noslime.exportState(),
+    Dungeon: dungeon.exportState(),
     LowYSwampHut: witch.exportState(),
     FlowerFarm: flower.exportState(),
     TrialSpawner: trial.exportState(),
@@ -147,6 +159,8 @@ function applySearcherStates(states: unknown, shared?: SharedSearchSeed, mapSeed
     : saved;
   search.importStates(forSearch);
   slime.importState(withShared(saved.SlimeChunk));
+  noslime.importState(withShared(saved.NoSlimeChunk));
+  dungeon.importState(withShared(saved.Dungeon));
   witch.importState(withShared(saved.LowYSwampHut));
   flower.importState(withShared(saved.FlowerFarm));
   trial.importState(withShared(saved.TrialSpawner));
@@ -191,6 +205,8 @@ map.setSessionExtraProvider(() => ({
 const SEED_SYNC_PANELS = [
   search,
   slime,
+  noslime,
+  dungeon,
   witch,
   flower,
   trial,
@@ -217,6 +233,8 @@ function syncSearcherVersionsFromMap(versionName?: string): void {
   if (!name) return;
   search.syncVersionFromMap(name);
   slime.syncVersionFromMap(name);
+  noslime.syncVersionFromMap(name);
+  dungeon.syncVersionFromMap(name);
   witch.syncVersionFromMap(name);
   flower.syncVersionFromMap(name);
   trial.syncVersionFromMap(name);
@@ -421,6 +439,12 @@ function show(which: SearcherId): void {
   } else if (which === 'SlimeChunk') {
     slime.setSeedFromMap(map.getSeed());
     panel.replaceChildren(slime.root);
+  } else if (which === 'NoSlimeChunk') {
+    noslime.setSeedFromMap(map.getSeed());
+    panel.replaceChildren(noslime.root);
+  } else if (which === 'Dungeon') {
+    dungeon.setSeedFromMap(map.getSeed());
+    panel.replaceChildren(dungeon.root);
   } else if (which === 'LowYSwampHut') {
     witch.setSeedFromMap(map.getSeed());
     panel.replaceChildren(witch.root);
@@ -463,6 +487,8 @@ function refreshPanel(which: SearcherId): void {
   if (which === 'map') map.refreshText();
   else if (which === 'LowYDripstoneCave' || which === 'LowYPitDripstoneCave') search.refresh();
   else if (which === 'SlimeChunk') slime.refresh();
+  else if (which === 'NoSlimeChunk') noslime.refresh();
+  else if (which === 'Dungeon') dungeon.refresh();
   else if (which === 'LowYSwampHut') witch.refresh();
   else if (which === 'FlowerFarm') flower.refresh();
   else if (which === 'TrialSpawner') trial.refresh();
@@ -537,6 +563,8 @@ onLocale(() => {
   map.refreshText();
   search.refresh();
   slime.refresh();
+  noslime.refresh();
+  dungeon.refresh();
   witch.refresh();
   flower.refresh();
   trial.refresh();
@@ -571,6 +599,7 @@ void Promise.all([call<McVersion[]>('versions'), call<FeatureInfo[]>('features')
   .then(([versions, features]) => {
     search.load(versions);
     slime.load(versions);
+    noslime.load(versions);
     witch.load();
     flower.load(versions);
     trial.load();
@@ -583,9 +612,10 @@ void Promise.all([call<McVersion[]>('versions'), call<FeatureInfo[]>('features')
     // Push session colormap before the first tile schedule so the first paint
     // already uses the right colours (avoids clear-then-reload flash).
     void biomeColors.prepareNative().then(() =>
-      map.load(versions, features).then(async (session) => {
+      Promise.all([dungeon.load(versions), map.load(versions, features)]).then(async ([, session]) => {
         pushSeedToSingleTabs(map.getSeed());
         // Default searcher tiers from the map; session searchers overwrite when present.
+        // Await dungeon.load above so version options exist before sync/session apply.
         syncSearcherVersionsFromMap();
         const shared = session
           ? await resolveSharedSeed({

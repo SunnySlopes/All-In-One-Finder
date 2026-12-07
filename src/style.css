@@ -195,7 +195,8 @@ html[data-theme="light"] {
 }
 
 /* 6. SlimeChunk — 史莱姆绿 */
-#app[data-searcher="SlimeChunk"] {
+#app[data-searcher="SlimeChunk"],
+#app[data-searcher="NoSlimeChunk"] {
   --accent: #8ed14a;
   --accent-2: #c4f09a;
   --accent-deep: #4a8a1e;
@@ -340,6 +341,25 @@ html[data-theme="light"] {
   --accent-btn-deep: #7d3568;
 }
 
+/* Dungeon — 灰色圆石主题 */
+#app[data-searcher="Dungeon"] {
+  --accent: #9aa0a6;
+  --accent-2: #c5c9ce;
+  --accent-deep: #5c6166;
+  --accent-soft: rgba(154, 160, 166, 0.12);
+  --accent-line: rgba(154, 160, 166, 0.3);
+  --accent-ring: rgba(154, 160, 166, 0.55);
+  --accent-glow: rgba(154, 160, 166, 0.14);
+  --accent-shadow: rgba(92, 97, 102, 0.28);
+  --bg: #1a1c1e;
+  --bg-2: #222528;
+  --bg-2-fill: #222528;
+  --page-fill: #1a1c1e;
+  --accent-btn: #9aa0a6;
+  --accent-btn-2: #c5c9ce;
+  --accent-btn-deep: #5c6166;
+}
+
 html[data-theme="light"] #app[data-searcher="LowYSwampHut"] {
   --accent-2: #2ba87a;
   --accent-deep: #0b6b47;
@@ -352,9 +372,15 @@ html[data-theme="light"] #app[data-searcher="LowYPitDripstoneCave"] {
   --accent-deep: #12557d;
 }
 
-html[data-theme="light"] #app[data-searcher="SlimeChunk"] {
+html[data-theme="light"] #app[data-searcher="SlimeChunk"],
+html[data-theme="light"] #app[data-searcher="NoSlimeChunk"] {
   --accent-2: #6fa832;
   --accent-deep: #35660f;
+}
+
+html[data-theme="light"] #app[data-searcher="Dungeon"] {
+  --accent-2: #6f757c;
+  --accent-deep: #3f444a;
 }
 
 html[data-theme="light"] #app[data-searcher="DoubleMonument"],
@@ -401,7 +427,9 @@ html[data-theme="light"] #app[data-searcher="LowYSwampHut"] { --btn-fg: #ffffff;
 html[data-theme="light"] #app[data-searcher="River"],
 html[data-theme="light"] #app[data-searcher="LowYDripstoneCave"],
 html[data-theme="light"] #app[data-searcher="LowYPitDripstoneCave"] { --btn-fg: #ffffff; --accent-btn: #1f7cad; --accent-btn-2: #4aabde; --accent-btn-deep: #155a80; }
-html[data-theme="light"] #app[data-searcher="SlimeChunk"] { --btn-fg: #ffffff; --accent-btn: #518021; --accent-btn-2: #8ed14a; --accent-btn-deep: #3d6218; }
+html[data-theme="light"] #app[data-searcher="SlimeChunk"],
+html[data-theme="light"] #app[data-searcher="NoSlimeChunk"] { --btn-fg: #ffffff; --accent-btn: #518021; --accent-btn-2: #8ed14a; --accent-btn-deep: #3d6218; }
+html[data-theme="light"] #app[data-searcher="Dungeon"] { --btn-fg: #ffffff; --accent-btn: #6a7076; --accent-btn-2: #9aa0a6; --accent-btn-deep: #454a50; }
 html[data-theme="light"] #app[data-searcher="DoubleMonument"],
 html[data-theme="light"] #app[data-searcher="MultiMonument"] { --btn-fg: #ffffff; --accent-btn: #428179; --accent-btn-2: #509c92; --accent-btn-deep: #33635d; }
 html[data-theme="light"] #app[data-searcher="NetherFortressCross"],
@@ -428,7 +456,9 @@ html[data-theme="light"] #app[data-searcher="LowYSwampHut"] { --accent: #0b7a51;
 html[data-theme="light"] #app[data-searcher="River"],
 html[data-theme="light"] #app[data-searcher="LowYDripstoneCave"],
 html[data-theme="light"] #app[data-searcher="LowYPitDripstoneCave"] { --accent: #1d6f9e; }
-html[data-theme="light"] #app[data-searcher="SlimeChunk"] { --accent: #3f7a16; }
+html[data-theme="light"] #app[data-searcher="SlimeChunk"],
+html[data-theme="light"] #app[data-searcher="NoSlimeChunk"] { --accent: #3f7a16; }
+html[data-theme="light"] #app[data-searcher="Dungeon"] { --accent: #4a5056; }
 html[data-theme="light"] #app[data-searcher="DoubleMonument"],
 html[data-theme="light"] #app[data-searcher="MultiMonument"] { --accent: #2c5650; }
 html[data-theme="light"] #app[data-searcher="TrialSpawner"] { --accent: #8a610f; }
@@ -977,6 +1007,37 @@ input.invalid {
   cursor: pointer;
 }
 
+.biome-color-swatch-readonly {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+#dialog.ns-avoid-dialog {
+  width: min(520px, 100%);
+}
+
+#ns-avoid-list.biome-color-list {
+  max-height: 50vh;
+  min-height: 180px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 6px 8px;
+}
+
+#ns-avoid-list .biome-avoid-row {
+  width: 100%;
+  min-width: 0;
+}
+
+#ns-avoid-list .biome-scheme-bar,
+#dialog.ns-avoid-dialog .biome-scheme-bar {
+  justify-content: flex-start;
+}
+
 .biome-color-swatch:hover,
 .biome-color-swatch:focus-visible {
   outline: 2px solid var(--accent);
@@ -1522,6 +1583,32 @@ html[data-theme="light"] label.feature > input[type="checkbox"]:checked::after {
 }
 #modal.show { display: flex; }
 
+/* Stacked notice above an open dialog (keep underlying picker mounted). */
+.modal-stack-notice {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(2, 10, 7, 0.45);
+  z-index: 2;
+}
+.modal-stack-panel {
+  width: min(360px, 100%);
+  background: var(--panel-solid);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: var(--shadow);
+  color: var(--text-2);
+  line-height: 1.55;
+}
+.modal-stack-panel .row { justify-content: flex-end; }
+
 #dialog {
   width: min(460px, 100%);
   background: var(--panel-solid);
@@ -1598,7 +1685,9 @@ html[data-theme="light"] #app[data-searcher="LowYSwampHut"] { --bg: #e0f3e8; --b
 html[data-theme="light"] #app[data-searcher="River"],
 html[data-theme="light"] #app[data-searcher="LowYDripstoneCave"],
 html[data-theme="light"] #app[data-searcher="LowYPitDripstoneCave"] { --bg: #e1efee; --bg-2: #d7e9e5; --bg-2-fill: #d7e9e5; --page-fill: #e1efee; }
-html[data-theme="light"] #app[data-searcher="SlimeChunk"] { --bg: #e6f2e2; --bg-2: #dcecda; --bg-2-fill: #dcecda; --page-fill: #e6f2e2; }
+html[data-theme="light"] #app[data-searcher="SlimeChunk"],
+html[data-theme="light"] #app[data-searcher="NoSlimeChunk"] { --bg: #e6f2e2; --bg-2: #dcecda; --bg-2-fill: #dcecda; --page-fill: #e6f2e2; }
+html[data-theme="light"] #app[data-searcher="Dungeon"] { --bg: #eceeef; --bg-2: #e2e5e7; --bg-2-fill: #e2e5e7; --page-fill: #eceeef; }
 html[data-theme="light"] #app[data-searcher="DoubleMonument"],
 html[data-theme="light"] #app[data-searcher="MultiMonument"] { --bg: #deece6; --bg-2: #d4e6de; --bg-2-fill: #d4e6de; --page-fill: #deece6; }
 html[data-theme="light"] #app[data-searcher="NetherFortressCross"],

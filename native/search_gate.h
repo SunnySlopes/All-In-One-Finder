@@ -22,6 +22,8 @@ enum class SearchOwner {
     Flower,
     Trial,
     Geode,
+    NoSlime,
+    Dungeon,
 };
 
 /** true = 拿到闸门；false = 已有搜索正在运行。 */

@@ -28,6 +28,7 @@ A **set-seed** desktop tool for Minecraft Java Edition 1.18+: browse seed maps a
 | **Low-Y Dripstone Cave**           | Finds areas with low-Y dripstone caves inside the spawn ring (24 < distance <= 128); the sample Y window can be set, and an experimental GPU coarse scan can be enabled manually                |
 | **Large-Pit Low-Y Dripstone Cave** | Finds "large-pit" low-Y dripstone caves for some seeds much faster than the normal search; the sample Y window can be set                                                                       |
 | **Slime Chunks**                   | Finds the AFK point with the largest slime spawning area inside the spawn ring (24 < distance <= 128); optionally converts biomes at y=-63                                                      |
+| **No Slime**                       | Finds the AFK point with the largest non-slime (and optional avoided-biome) area inside the spawn ring                                                                                          |
 | **Double Ocean Monument**          | Finds double ocean monuments (requires 100% of both monuments' area inside the spawn ring)                                                                                                      |
 | **Multi Ocean Monument**           | Finds triple/quadruple ocean monuments; supports single dummy / dual dummy / single gate area bases and shows the matching effective area                                                       |
 | **Fortress Crossroads**            | Finds double/triple/quadruple crossroads in **soul sand valleys** (requires no other biome within a 64-block radius)                                                                            |
@@ -35,6 +36,7 @@ A **set-seed** desktop tool for Minecraft Java Edition 1.18+: browse seed maps a
 | **Trial Spawner**                  | Finds the AFK point with the most converted spawners inside the statistics window; the window can be circular or square                                                                         |
 | **Budding Amethyst**               | Finds the AFK point with the most budding amethyst and geodes within the player's random-tick range; can optionally use the GPU for coarse screening                                            |
 | **All Flower Farm**                | Finds a site for an all-flower farm in the Overworld; the window must contain flower forest / pale garden / swamp, may optionally include birch and cherry grove, and can show the Nether biome |
+| **Dungeon**                        | Finds confirmed dungeon/mineshaft spawners, with optional multi-cluster AFK mode; results can be drawn as map markers                                                                           |
 
 Supports single seeds or seed lists, thread count, search bounds (square by default or world border), progress, and pause/stop; results are sorted by each searcher's own rules, truncated to the top 1000 entries, and can then be exported.
 
@@ -152,9 +154,7 @@ Notes:
 
 ## TODO
 
-1. Add No Slime Chunks searcher
-2. Add Dungeon searcher
-3. Add Windows/Linux/Mac package
+1. Add Windows/Linux/Mac package
 
 ## License
 
@@ -179,11 +179,13 @@ Thanks to everyone who contributed; without your contributions this finder would
 - Low-Y Dripstone Cave and Large-Pit Low-Y Dripstone Cave: <https://github.com/SunnySlopes/LowYDripstoneCaveFinderBase>, author: SunnySlopes
 - Slime Chunks: <https://github.com/CITYWIDESIGN/SlimeRadar>,
   <https://github.com/CITYWIDESIGN/SlimeOptimizer>, author: Bot_City
+- No Slime: <https://github.com/SunnySlopes/NoSlimeFinderBase>, author: SunnySlopes
 - Double Ocean Monument: <https://github.com/SunnySlopes/doubleMonumentFinderBase>, author: SunnySlopes
 - Multi Ocean Monument: <https://github.com/SunnySlopes/DoubleMonumentForFixedSeed>, authors: Whisperlyric, SunnySlopes
 - Fortress Crossroads and Fortress Large Range: <https://github.com/SunnySlopes/FortressFinderBase>, author: SunnySlopes
 - Trial Spawner: <https://github.com/SunnySlopes/trial-spawner-native>, author: qk-yiyihehe
 - Budding Amethyst: <https://github.com/SunnySlopes/geode-native>, author: qk-yiyihehe
 - All Flower Farm: <https://github.com/SunnySlopes/FlowerFinderBase>, author: SunnySlopes
+- Dungeon: <https://github.com/SunnySlopes/DungeonFinder>, author: SunnySlopes
 - Loot layers: <https://github.com/SunnySlopes/LootsFinder>, author: SunnySlopes
 - The Low-Y Dripstone Cave Searcher and the All Flower Farm Searcher also thank M33_Galaxy for guidance

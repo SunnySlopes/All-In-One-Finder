@@ -28,6 +28,7 @@
 | **低 Y 溶洞**        | 搜索刷怪环（24 < 距离 <= 128）内低Y存在溶洞的区域，可设置采样Y范围，可手动启用实验性 GPU 粗筛                    |
 | **大坑低 Y 溶洞**    | 在部分种子中以远快于正常搜索的速度寻找「大坑」类低Y溶洞，可设置采样Y范围                                         |
 | **史莱姆搜索器**     | 搜索刷怪环（24 < 距离 <= 128）内史莱姆生成面积最大的挂机点，可选按 y=-63 群系折算                                |
+| **无史莱姆**         | 搜索刷怪环内无史莱姆（及可选避开群系）面积最大的挂机点                                                           |
 | **二联海底神殿**     | 搜索二联海底神殿（要求二联神殿100%面积在刷怪环内）                                                               |
 | **多联海底神殿**     | 搜索三/四连海底神殿，可选单假人 / 双假人 / 单门三种面积口径，展示对应有效面积                                    |
 | **下界要塞十字路口** | 搜索**灵魂沙峡谷**中的二联/三联/四联十字路口（要求周围64格半径内无其他群系）                                     |
@@ -35,6 +36,7 @@
 | **试炼刷怪笼**       | 搜索密室统计窗口内折算刷怪笼最多的挂机点，窗口支持圆形 / 方形                                                    |
 | **紫水晶母岩**       | 搜索玩家随机刻范围内母岩、晶洞数最多的挂机点，支持自动调用GPU进行粗筛                                            |
 | **全花种**           | 搜索主世界全花种农场选址，要求窗口范围内包含繁花森林 / 苍白花园 / 沼泽，可选包含桦木、樱花树林，支持查看地狱群系 |
+| **地牢查找器** | 搜索已确认可放置的地牢/矿井刷怪笼，支持联机聚类；结果可在地图上绘制刷怪笼标记                                   |
 
 支持单种子或种子列表、线程数、搜索范围（默认正方形或世界边界）、进度与暂停/停止；结果统一按各搜索器规则排序并截断前 1000 条后导出。
 
@@ -152,9 +154,7 @@ npm run regression:compare  # 对比两份回归产物（基线 vs 本次）是�
 
 ## TODO
 
-1. 无史莱姆区块搜索器
-2. 地牢搜索器
-3. Windows/Linux/Mac三端打包
+1. Windows/Linux/Mac三端打包
 
 ## 许可
 
@@ -179,11 +179,13 @@ Copyright (C) 2026 SunnySlopes
 - 低Y溶洞、大坑低Y溶洞：https://github.com/SunnySlopes/LowYDripstoneCaveFinderBase ，作者：SunnySlopes
 - 史莱姆区块：https://github.com/CITYWIDESIGN/SlimeRadar 、
   https://github.com/CITYWIDESIGN/SlimeOptimizer ，作者：Bot_City
+- 无史莱姆：https://github.com/SunnySlopes/NoSlimeFinderBase ，作者：SunnySlopes
 - 二联海底神殿：https://github.com/SunnySlopes/doubleMonumentFinderBase ，作者：SunnySlopes
 - 多联海底神殿：https://github.com/SunnySlopes/DoubleMonumentForFixedSeed ，作者：浅唱清辞、SunnySlopes
 - 地狱堡垒十字路口、地狱堡垒大范围：https://github.com/SunnySlopes/FortressFinderBase ，作者：SunnySlopes
 - 试炼刷怪笼：https://github.com/SunnySlopes/trial-spawner-native ，作者：打野别说话
 - 紫水晶母岩：https://github.com/SunnySlopes/geode-native ，作者：打野别说话
 - 全花农场：https://github.com/SunnySlopes/FlowerFinderBase ，作者：SunnySlopes
+- 地牢查找器：https://github.com/SunnySlopes/DungeonFinder ，作者：SunnySlopes
 - 战利品图层：https://github.com/SunnySlopes/LootsFinder ，作者：SunnySlopes
 - 其中低Y溶洞搜索器和繁花搜索器感谢M33三角座星系的指导

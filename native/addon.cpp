@@ -1,10 +1,12 @@
 #include "double_monument_host.h"
+#include "dungeon_host.h"
 #include "flower_host.h"
 #include "fortress_host.h"
 #include "geode_host.h"
 #include "lowy_host.h"
 #include "map_service.h"
 #include "multi_monument_host.h"
+#include "noslime_host.h"
 #include "river_host.h"
 #include "slime_host.h"
 #include "stronghold_detail.h"
@@ -1742,6 +1744,233 @@ Napi::Value DoubleMonumentSearchStop(const Napi::CallbackInfo &info)
     return info.Env().Undefined();
 }
 
+std::vector<std::string> readSeedTexts(Napi::Env env, const Napi::Value &value)
+{
+    std::vector<std::string> seeds;
+    if (value.IsArray()) {
+        Napi::Array arr = value.As<Napi::Array>();
+        for (uint32_t i = 0; i < arr.Length(); i++) {
+            std::string line = arr.Get(i).As<Napi::String>().Utf8Value();
+            if (!line.empty()) seeds.push_back(line);
+        }
+        return seeds;
+    }
+    if (!value.IsString()) throw Napi::TypeError::New(env, "bad-seed");
+    std::string text = value.As<Napi::String>().Utf8Value();
+    size_t start = 0;
+    while (start <= text.size()) {
+        size_t end = text.find_first_of("\r\n", start);
+        std::string line = text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+        if (!line.empty()) seeds.push_back(line);
+        if (end == std::string::npos) break;
+        start = end + 1;
+    }
+    return seeds;
+}
+
+Napi::Value NoSlimeStart(const Napi::CallbackInfo &info)
+{
+    Napi::Object args = info[0].As<Napi::Object>();
+    NoSlimeRequest request;
+    request.mc = args.Get("mc").As<Napi::Number>().Int32Value();
+    request.threads = args.Get("threads").As<Napi::Number>().Int32Value();
+    request.biomeY = args.Has("biomeY") ? args.Get("biomeY").As<Napi::Number>().Int32Value() : -63;
+    request.minArea = args.Get("minArea").As<Napi::Number>().Int32Value();
+    request.maxResults = args.Has("maxResults") ? args.Get("maxResults").As<Napi::Number>().Int32Value() : 100;
+    request.candidateLimit = args.Has("candidateLimit") ? args.Get("candidateLimit").As<Napi::Number>().Int32Value() : 0;
+    request.minX = args.Get("minX").As<Napi::Number>().Int32Value();
+    request.maxX = args.Get("maxX").As<Napi::Number>().Int32Value();
+    request.minZ = args.Get("minZ").As<Napi::Number>().Int32Value();
+    request.maxZ = args.Get("maxZ").As<Napi::Number>().Int32Value();
+    request.seeds = readSeeds(info.Env(), args.Get("seeds"));
+    if (args.Has("avoidIds") && args.Get("avoidIds").IsArray()) {
+        Napi::Array arr = args.Get("avoidIds").As<Napi::Array>();
+        for (uint32_t i = 0; i < arr.Length(); i++) {
+            request.avoidIds.push_back(arr.Get(i).As<Napi::Number>().Int32Value());
+        }
+    }
+    std::string error = noslimeStart(request);
+    if (!error.empty()) throw Napi::Error::New(info.Env(), error);
+    return info.Env().Undefined();
+}
+
+Napi::Object noslimeStatusToObject(Napi::Env env, const NoSlimeStatus &status)
+{
+    Napi::Object out = Napi::Object::New(env);
+    out.Set("running", status.running);
+    out.Set("done", status.done);
+    out.Set("paused", status.paused);
+    out.Set("stage", status.stage);
+    out.Set("current", Napi::Number::New(env, static_cast<double>(status.current)));
+    out.Set("total", Napi::Number::New(env, static_cast<double>(status.total)));
+    out.Set("elapsedMs", Napi::Number::New(env, static_cast<double>(status.elapsedMs)));
+    out.Set("seedIndex", status.seedIndex);
+    out.Set("seedCount", status.seedCount);
+    out.Set("error", status.error);
+    Napi::Array hits = Napi::Array::New(env, status.hits.size());
+    for (size_t i = 0; i < status.hits.size(); i++) {
+        const auto &hit = status.hits[i];
+        Napi::Object item = Napi::Object::New(env);
+        item.Set("seed", Napi::BigInt::New(env, hit.seed));
+        item.Set("x", hit.x);
+        item.Set("z", hit.z);
+        item.Set("area", hit.area);
+        item.Set("slime", hit.slime);
+        item.Set("chunks", hit.chunks);
+        item.Set("avoidX", hit.avoidX);
+        item.Set("avoidY", hit.avoidY);
+        hits.Set(i, item);
+    }
+    out.Set("hits", hits);
+    return out;
+}
+
+Napi::Value NoSlimePoll(const Napi::CallbackInfo &info)
+{
+    return noslimeStatusToObject(info.Env(), noslimePoll());
+}
+
+Napi::Value NoSlimePause(const Napi::CallbackInfo &info)
+{
+    noslimePause();
+    return info.Env().Undefined();
+}
+
+Napi::Value NoSlimeResume(const Napi::CallbackInfo &info)
+{
+    noslimeResume();
+    return info.Env().Undefined();
+}
+
+Napi::Value NoSlimeStop(const Napi::CallbackInfo &info)
+{
+    noslimeStop();
+    return info.Env().Undefined();
+}
+
+Napi::Value NoSlimeListBiomes(const Napi::CallbackInfo &info)
+{
+    Napi::Object args = info[0].As<Napi::Object>();
+    const int mc = args.Get("mc").As<Napi::Number>().Int32Value();
+    auto list = noslimeListBiomes(mc);
+    Napi::Array out = Napi::Array::New(info.Env(), list.size());
+    for (size_t i = 0; i < list.size(); i++) {
+        Napi::Object item = Napi::Object::New(info.Env());
+        item.Set("id", list[i].id);
+        item.Set("name", list[i].name);
+        out.Set(i, item);
+    }
+    return out;
+}
+
+Napi::Value DungeonStart(const Napi::CallbackInfo &info)
+{
+    Napi::Object args = info[0].As<Napi::Object>();
+    DungeonRequest request;
+    request.seeds = readSeedTexts(info.Env(), args.Get("seeds"));
+    request.version = args.Has("version") ? args.Get("version").As<Napi::String>().Utf8Value() : "1.21.1";
+    request.minX = args.Get("minX").As<Napi::Number>().Int32Value();
+    request.maxX = args.Get("maxX").As<Napi::Number>().Int32Value();
+    request.minZ = args.Get("minZ").As<Napi::Number>().Int32Value();
+    request.maxZ = args.Get("maxZ").As<Napi::Number>().Int32Value();
+    request.threads = args.Has("threads") ? args.Get("threads").As<Napi::Number>().Int32Value() : 0;
+    request.tileBlocks = args.Has("tileBlocks") ? args.Get("tileBlocks").As<Napi::Number>().Int32Value() : 2048;
+    request.mode = args.Has("mode") ? args.Get("mode").As<Napi::Number>().Int32Value() : 0;
+    request.minLinks = args.Has("minLinks") ? args.Get("minLinks").As<Napi::Number>().Int32Value() : 2;
+    request.allowSkeleton = !args.Has("allowSkeleton") || readBool(args, "allowSkeleton");
+    request.allowZombie = !args.Has("allowZombie") || readBool(args, "allowZombie");
+    request.allowSpider = !args.Has("allowSpider") || readBool(args, "allowSpider");
+    request.allowCaveSpider = !args.Has("allowCaveSpider") || readBool(args, "allowCaveSpider");
+    request.allowNormal = !args.Has("allowNormal") || readBool(args, "allowNormal");
+    request.allowDeep = !args.Has("allowDeep") || readBool(args, "allowDeep");
+    request.sourceDungeon = !args.Has("sourceDungeon") || readBool(args, "sourceDungeon");
+    request.sourceMineshaft = !args.Has("sourceMineshaft") || readBool(args, "sourceMineshaft");
+    std::string error = dungeonStart(request);
+    if (!error.empty()) throw Napi::Error::New(info.Env(), error);
+    return info.Env().Undefined();
+}
+
+Napi::Object dungeonStatusToObject(Napi::Env env, const DungeonStatus &status)
+{
+    Napi::Object out = Napi::Object::New(env);
+    out.Set("running", status.running);
+    out.Set("done", status.done);
+    out.Set("paused", status.paused);
+    out.Set("pausePending", status.pausePending);
+    out.Set("tiled", status.tiled);
+    out.Set("tileIndex", status.tileIndex);
+    out.Set("tileTotal", status.tileTotal);
+    out.Set("seedIndex", status.seedIndex);
+    out.Set("seedCount", status.seedCount);
+    out.Set("error", status.error);
+    Napi::Array hits = Napi::Array::New(env, status.hits.size());
+    for (size_t i = 0; i < status.hits.size(); i++) {
+        const auto &hit = status.hits[i];
+        Napi::Object item = Napi::Object::New(env);
+        item.Set("seed", hit.seed);
+        item.Set("x", hit.x);
+        item.Set("y", hit.y);
+        item.Set("z", hit.z);
+        item.Set("xr", hit.xr);
+        item.Set("zr", hit.zr);
+        item.Set("mob", hit.mob);
+        item.Set("layer", hit.layer);
+        item.Set("source", hit.source);
+        item.Set("cluster", hit.cluster);
+        item.Set("links", hit.links);
+        item.Set("originDistance", hit.originDistance);
+        Napi::Array spawners = Napi::Array::New(env, hit.spawners.size());
+        for (size_t j = 0; j < hit.spawners.size(); j++) {
+            const auto &spawner = hit.spawners[j];
+            Napi::Object row = Napi::Object::New(env);
+            row.Set("x", spawner.x);
+            row.Set("y", spawner.y);
+            row.Set("z", spawner.z);
+            row.Set("xr", spawner.xr);
+            row.Set("zr", spawner.zr);
+            row.Set("mob", spawner.mob);
+            row.Set("layer", spawner.layer);
+            row.Set("source", spawner.source);
+            spawners.Set(j, row);
+        }
+        item.Set("spawners", spawners);
+        hits.Set(i, item);
+    }
+    out.Set("hits", hits);
+    return out;
+}
+
+Napi::Value DungeonPoll(const Napi::CallbackInfo &info)
+{
+    return dungeonStatusToObject(info.Env(), dungeonPoll());
+}
+
+Napi::Value DungeonPause(const Napi::CallbackInfo &info)
+{
+    dungeonPause();
+    return info.Env().Undefined();
+}
+
+Napi::Value DungeonResume(const Napi::CallbackInfo &info)
+{
+    dungeonResume();
+    return info.Env().Undefined();
+}
+
+Napi::Value DungeonStop(const Napi::CallbackInfo &info)
+{
+    dungeonStop();
+    return info.Env().Undefined();
+}
+
+Napi::Value DungeonVersions(const Napi::CallbackInfo &info)
+{
+    auto list = dungeonVersions();
+    Napi::Array out = Napi::Array::New(info.Env(), list.size());
+    for (size_t i = 0; i < list.size(); i++) out.Set(i, list[i]);
+    return out;
+}
+
 Napi::Object Init(Napi::Env env, Napi::Object exports)
 {
     exports.Set("versions", Napi::Function::New(env, Versions));
@@ -1820,6 +2049,18 @@ Napi::Object Init(Napi::Env env, Napi::Object exports)
     exports.Set("doubleMonumentSearchPause", Napi::Function::New(env, DoubleMonumentSearchPause));
     exports.Set("doubleMonumentSearchResume", Napi::Function::New(env, DoubleMonumentSearchResume));
     exports.Set("doubleMonumentSearchStop", Napi::Function::New(env, DoubleMonumentSearchStop));
+    exports.Set("noslimeStart", Napi::Function::New(env, NoSlimeStart));
+    exports.Set("noslimePoll", Napi::Function::New(env, NoSlimePoll));
+    exports.Set("noslimePause", Napi::Function::New(env, NoSlimePause));
+    exports.Set("noslimeResume", Napi::Function::New(env, NoSlimeResume));
+    exports.Set("noslimeStop", Napi::Function::New(env, NoSlimeStop));
+    exports.Set("noslimeListBiomes", Napi::Function::New(env, NoSlimeListBiomes));
+    exports.Set("dungeonStart", Napi::Function::New(env, DungeonStart));
+    exports.Set("dungeonPoll", Napi::Function::New(env, DungeonPoll));
+    exports.Set("dungeonPause", Napi::Function::New(env, DungeonPause));
+    exports.Set("dungeonResume", Napi::Function::New(env, DungeonResume));
+    exports.Set("dungeonStop", Napi::Function::New(env, DungeonStop));
+    exports.Set("dungeonVersions", Napi::Function::New(env, DungeonVersions));
     return exports;
 }
 

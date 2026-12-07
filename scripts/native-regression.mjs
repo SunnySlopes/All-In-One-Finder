@@ -403,6 +403,51 @@ cases.slimeRule1 = await runSearch(
   () => addon.slimeFarmStop(),
 );
 
+cases.noslime = await runSearch(
+  () =>
+    addon.noslimeStart({
+      mc: newest,
+      threads: 4,
+      minArea: 49000,
+      biomeY: -63,
+      maxResults: 20,
+      minX: -512,
+      maxX: 511,
+      minZ: -512,
+      maxZ: 511,
+      avoidIds: [],
+      seeds: ['0'],
+    }),
+  () => addon.noslimePoll(),
+  () => addon.noslimeStop(),
+);
+
+cases.dungeon = await runSearch(
+  () =>
+    addon.dungeonStart({
+      seeds: ['0'],
+      version: '1.21.1',
+      minX: -128,
+      maxX: 127,
+      minZ: -128,
+      maxZ: 127,
+      threads: 4,
+      tileBlocks: 256,
+      mode: 0,
+      minLinks: 2,
+      allowSkeleton: true,
+      allowZombie: true,
+      allowSpider: true,
+      allowCaveSpider: true,
+      allowNormal: true,
+      allowDeep: true,
+      sourceDungeon: true,
+      sourceMineshaft: false,
+    }),
+  () => addon.dungeonPoll(),
+  () => addon.dungeonStop(),
+);
+
 cases.witch = await runSearch(
   () =>
     addon.witchSearchStart({

@@ -180,6 +180,35 @@ export function geodeJumpMc(engine: string, current: string, mapTarget: string):
   return jumpIfOutside(current, (v) => inClosed(v, range.min, range.max), mapTarget);
 }
 
+/* ---- Dungeon: engine keys (same buckets as geode; top tier is 26.3+ covering 26.4) ---- */
+
+const DUNGEON_RANGES: { engine: string; min: VersionTuple; max: VersionTuple; map: string }[] = [
+  { engine: '26.3', min: [26, 3, 0], max: [99, 0, 0], map: '26.4' },
+  { engine: '26.2', min: [1, 21, 9], max: [26, 2, 0], map: '26.2' },
+  { engine: '1.21.6', min: [1, 21, 5], max: [1, 21, 8], map: '1.21.6' },
+  { engine: '1.21.4', min: [1, 21, 2], max: [1, 21, 4], map: '1.21.4' },
+  { engine: '1.21.1', min: [1, 21, 0], max: [1, 21, 1], map: '1.21.1' },
+  { engine: '1.20.6', min: [1, 19, 4], max: [1, 20, 6], map: '1.20' },
+  { engine: '1.19.2', min: [1, 19, 0], max: [1, 19, 3], map: '1.19.2' },
+  { engine: '1.18.2', min: [1, 18, 2], max: [1, 18, 2], map: '1.18' },
+  { engine: '1.18.1', min: [1, 18, 0], max: [1, 18, 1], map: '1.18' },
+];
+
+export function dungeonEngineFromMap(mapName: string): string {
+  const v = versionTuple(mapName);
+  if (!v) return '26.3';
+  for (const range of DUNGEON_RANGES) {
+    if (inClosed(v, range.min, range.max)) return range.engine;
+  }
+  return '26.3';
+}
+
+export function dungeonJumpMc(engine: string, current: string, mapTarget: string): string | undefined {
+  const range = DUNGEON_RANGES.find((item) => item.engine === engine);
+  if (!range) return mapTarget;
+  return jumpIfOutside(current, (v) => inClosed(v, range.min, range.max), mapTarget);
+}
+
 /* ---- Monument / fortress: single 1.18+ tier — never change map version for 1.18+ ---- */
 
 export function structureJumpMc(current: string): string | undefined {

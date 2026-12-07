@@ -325,12 +325,17 @@ void fillVisibleLiquidFromLoots(int mc, uint64_t seed, int blockX0, int blockZ0,
         for (int ix = 0; ix < sx; ++ix) {
             const size_t idx = static_cast<size_t>(iz) * sx + ix;
             const int h = height[idx];
-            if (lavaSea && (*lavaSea)[idx]) {
-                liquidY[idx] = static_cast<int16_t>(kLavaTopBlock);
-                liquidKind[idx] = 2;
-                continue;
-            }
-            if (h <= kLavaTopBlock) {
+            // lavaSea is authoritative when present (recorded from real column tops
+            // before any sample-Y clamp). Never treat a clamped underground slice
+            // height (e.g. sampleY=-60 → h=-60) as the lava sea — that paints the
+            // whole map orange when the cut sits below -55.
+            if (lavaSea) {
+                if ((*lavaSea)[idx]) {
+                    liquidY[idx] = static_cast<int16_t>(kLavaTopBlock);
+                    liquidKind[idx] = 2;
+                    continue;
+                }
+            } else if (h <= kLavaTopBlock) {
                 liquidY[idx] = static_cast<int16_t>(kLavaTopBlock);
                 liquidKind[idx] = 2;
                 continue;

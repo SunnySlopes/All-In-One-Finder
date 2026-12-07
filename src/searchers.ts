@@ -5,13 +5,15 @@ export type SearcherId =
   | 'LowYDripstoneCave'
   | 'LowYPitDripstoneCave'
   | 'SlimeChunk'
+  | 'NoSlimeChunk'
   | 'DoubleMonument'
   | 'MultiMonument'
   | 'NetherFortressCross'
   | 'NetherFortressOverall'
   | 'TrialSpawner'
   | 'BuddingAmethyst'
-  | 'FlowerFarm';
+  | 'FlowerFarm'
+  | 'Dungeon';
 
 export interface SearcherItem {
   id: SearcherId;
@@ -30,6 +32,7 @@ export const SEARCHER_ITEMS: SearcherItem[] = [
   { id: 'LowYDripstoneCave', enabled: true, icon: 'drowned' },
   { id: 'LowYPitDripstoneCave', enabled: true, icon: 'drowned' },
   { id: 'SlimeChunk', enabled: true, icon: 'slime_face' },
+  { id: 'NoSlimeChunk', enabled: true, icon: 'noslime' },
   { id: 'DoubleMonument', enabled: true, icon: 'guardian' },
   { id: 'MultiMonument', enabled: true, icon: 'guardian' },
   { id: 'NetherFortressCross', enabled: true, icon: 'blaze' },
@@ -37,6 +40,7 @@ export const SEARCHER_ITEMS: SearcherItem[] = [
   { id: 'TrialSpawner', enabled: true, icon: 'searcher_trial' },
   { id: 'BuddingAmethyst', enabled: true, icon: 'searcher_geode' },
   { id: 'FlowerFarm', enabled: true, icon: 'torchflower' },
+  { id: 'Dungeon', enabled: true, icon: 'spawner' },
 ];
 
 const DRIPSTONE_TABS: SearcherId[] = ['LowYDripstoneCave', 'LowYPitDripstoneCave'];

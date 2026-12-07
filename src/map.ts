@@ -87,6 +87,7 @@ const COLORS: Record<string, string> = {
   fossil: '#d8d0b8',
   stronghold: '#6d8f6d',
   slime_chunk: '#7ec850',
+  dungeon_spawner: '#9aa0a6',
   spawn: '#f2f2f2',
   fortress: '#a33b3b',
   bastion: '#8a6238',
@@ -94,6 +95,9 @@ const COLORS: Record<string, string> = {
   end_city: '#d7d2a4',
   end_gateway: '#7fd0c8',
 };
+
+/** Mob labels for dungeon-search overlay clicks (mirrors results.ts). */
+const DUNGEON_MOB = ['skeleton', 'zombie', 'spider', 'caveSpider'] as const;
 
 const TILE_CELLS = 128;
 /**
@@ -135,6 +139,8 @@ const PENDING_MARGIN_TILES = 1;
 const MIN_PENDING = 128;
 const MAX_PENDING = 512;
 const ICON_SIZE = 20;
+/** Temporary dungeon-search overlay markers (fixed screen px, smaller than structures). */
+const DUNGEON_ICON_SIZE = 12;
 /** Ocean monuments are 58x58 blocks and centered on the structure position. */
 const MONUMENT_SIZE = 58;
 /** Swamp huts use the same 7x9 / 9x7 footprint frame color for every visible hut. */
@@ -457,6 +463,8 @@ interface SelectedStructure {
   };
   /** Click-time swamp hut avg Y + biome gate (only after a successful eval). */
   swampHut?: { y: number; canGenerate: boolean };
+  /** Dungeon-search overlay marker (mob/source; no deep/shallow layer). */
+  dungeon?: { mob: number; source: number };
 }
 
 /** Compact portal data kept in the map cache. Y is exact (see stronghold_detail.h). */
@@ -619,6 +627,7 @@ const ICONS: Record<string, string> = {
   fossil: 'fossil',
   stronghold: 'stronghold',
   slime_chunk: 'slime',
+  dungeon_spawner: 'spawner',
   spawn: 'spawn',
   fortress: 'fortress',
   bastion: 'bastion',
@@ -709,6 +718,8 @@ export class MapView {
   private biomeHighlightKey = '\0';
   private terrainFailed = false;
   private icons = new Map<string, HTMLImageElement>();
+  /** Temporary dungeon-search overlay (one result click); not the full hit list. */
+  private dungeonMarkers: Array<{ x: number; y: number; z: number; mob: number; source: number }> = [];
   private slimeCanvas: HTMLCanvasElement | null = null;
   private slimeSeed = '';
   private slimeOrigin = { cx: 0, cz: 0 };
@@ -1007,6 +1018,27 @@ export class MapView {
     this.queueDraw();
   }
 
+  /** Temporary overlay for one dungeon result (not cubiomes structure scan). */
+  setDungeonMarkers(
+    markers: Array<{ x: number; y: number; z: number; mob: number; source: number }>,
+  ): void {
+    this.dungeonMarkers = markers;
+    if (
+      this.selected?.dungeon &&
+      !markers.some(
+        (m) =>
+          m.x === this.selected!.x &&
+          m.z === this.selected!.z &&
+          m.y === this.selected!.y &&
+          m.mob === this.selected!.dungeon!.mob &&
+          m.source === this.selected!.dungeon!.source,
+      )
+    ) {
+      this.clearSelection();
+    }
+    this.queueDraw();
+  }
+
   /** Resolve a searcher/session version label to a listed map version. */
   private findVersion(label: string): McVersion | undefined {
     if (!label) return undefined;
@@ -1016,6 +1048,8 @@ export class MapView {
 
   jumpTo(options: JumpOptions): void {
     this.clearSelection();
+    // Drop temporary dungeon overlays unless the caller re-sets them after jump.
+    if (this.dungeonMarkers.length) this.setDungeonMarkers([]);
     const previous = {
       seed: this.seed.value.trim(),
       version: this.version.value,
@@ -1707,6 +1741,29 @@ export class MapView {
     this.queueDraw();
   }
 
+  private selectDungeonMarker(marker: {
+    x: number;
+    y: number;
+    z: number;
+    mob: number;
+    source: number;
+  }): void {
+    this.selectedLootChest = null;
+    this.selectGen += 1;
+    this.selected = {
+      type: -1,
+      key: 'dungeon_spawner',
+      x: marker.x,
+      z: marker.z,
+      y: marker.y,
+      variant: 0,
+      details: 'ready',
+      dungeon: { mob: marker.mob, source: marker.source },
+    };
+    this.renderSelectedInfo();
+    this.queueDraw();
+  }
+
   private selectStructure(item: Placed, cage?: TrialCageColumn): void {
     const feature = this.features.find((entry) => entry.id === item.type);
     if (!feature) return;
@@ -1957,6 +2014,16 @@ export class MapView {
     const icon = this.structureIconName(selected.key, selected.variant);
     this.infoIcon.src = icon ? `/icons/${icon}.png` : '';
     this.infoIcon.style.display = icon ? '' : 'none';
+    if (selected.dungeon) {
+      const mob = t(`dungeon.mob.${DUNGEON_MOB[selected.dungeon.mob] ?? 'zombie'}`);
+      this.infoName.textContent = mob;
+      this.infoCoords.textContent =
+        typeof selected.y === 'number'
+          ? `(${selected.x}, ${selected.y}, ${selected.z})`
+          : `(${selected.x}, ${selected.z})`;
+      this.infoDetails.innerHTML = '';
+      return;
+    }
     const name = this.structureVariantLabel(selected.key, selected.variant);
     this.infoName.textContent = name;
     this.infoCoords.textContent = `(${selected.x}, ${selected.z})`;
@@ -2126,6 +2193,11 @@ export class MapView {
         chestZ: loot.chest.z,
       };
       this.renderSelectedInfo();
+      return;
+    }
+    const dungeon = this.findDungeonMarker(screenX, screenY);
+    if (dungeon) {
+      this.selectDungeonMarker(dungeon);
       return;
     }
     const radius = ICON_SIZE / 2 + 6;
@@ -2777,6 +2849,7 @@ export class MapView {
       this.drawGrid(ctx, scale);
       this.drawAreaOverlay(ctx);
       this.drawSlime(ctx, state);
+      this.drawDungeonMarkers(ctx);
       this.drawSpawnCircles(ctx);
       this.drawStructureFrames(ctx);
       this.drawTrialFrames(ctx);
@@ -2843,11 +2916,19 @@ export class MapView {
     let kind = tile.liquidKind ? tile.liquidKind[idx] : 0;
     if (liquid === NO_LIQUID_Y && tile.height) {
       // Fallback for older tiles / surface ocean inference from biome + solid.
+      // When the sample cut is already at/below the lava band, height is often
+      // clamped to that Y and must not be treated as the lava sea.
       const solid = tile.height[idx];
+      const sampleY = Number(this.y.value);
       if (dim === -1 && solid < NETHER_LAVA_Y) {
         liquid = NETHER_LAVA_Y;
         kind = 2;
-      } else if (dim === 0 && solid <= LAVA_TOP_BLOCK) {
+      } else if (
+        dim === 0 &&
+        solid <= LAVA_TOP_BLOCK &&
+        Number.isFinite(sampleY) &&
+        sampleY > LAVA_TOP_BLOCK
+      ) {
         liquid = LAVA_TOP_BLOCK;
         kind = 2;
       }
@@ -3933,6 +4014,46 @@ export class MapView {
     );
   }
 
+  private findDungeonMarker(
+    screenX: number,
+    screenY: number,
+  ): { x: number; y: number; z: number; mob: number; source: number } | null {
+    if (!this.dungeonMarkers.length) return null;
+    if (Number(this.dimension.value) !== 0) return null;
+    const hitR = DUNGEON_ICON_SIZE / 2 + 6;
+    let best: { x: number; y: number; z: number; mob: number; source: number } | null = null;
+    let bestDistance = hitR * hitR;
+    for (const marker of this.dungeonMarkers) {
+      const point = this.worldToScreen(marker.x + 0.5, marker.z + 0.5);
+      const dx = point.x - screenX;
+      const dy = point.y - screenY;
+      const distance = dx * dx + dy * dy;
+      if (distance <= bestDistance) {
+        bestDistance = distance;
+        best = marker;
+      }
+    }
+    return best;
+  }
+
+  private drawDungeonMarkers(ctx: CanvasRenderingContext2D): void {
+    if (!this.dungeonMarkers.length) return;
+    if (Number(this.dimension.value) !== 0) return;
+    const icon = this.loadIcon(ICONS.dungeon_spawner);
+    const size = DUNGEON_ICON_SIZE;
+    for (const marker of this.dungeonMarkers) {
+      const screen = this.worldToScreen(marker.x + 0.5, marker.z + 0.5);
+      if (icon.complete && icon.naturalWidth > 0) {
+        ctx.drawImage(icon, screen.x - size / 2, screen.y - size / 2, size, size);
+      } else {
+        ctx.fillStyle = COLORS.dungeon_spawner;
+        ctx.beginPath();
+        ctx.arc(screen.x, screen.y, size / 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
   private drawSlime(ctx: CanvasRenderingContext2D, state: ReturnType<MapView['state']>): void {
     if (!this.slimeEnabled() || 16 * this.pixelsPerBlock <= 0.5) return;
     const view = this.viewBounds();
@@ -4031,12 +4152,13 @@ export class MapView {
     // always belongs on the stronghold icon, not on the portal.
     let point: { x: number; y: number };
     if (cage) point = this.worldToScreen(cage.x + 0.5, cage.z + 0.5);
+    else if (selected.dungeon) point = this.worldToScreen(selected.x + 0.5, selected.z + 0.5);
     else point = this.worldToScreen(selected.x, selected.z);
     ctx.save();
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    const radius = cage ? 5 : ICON_SIZE / 2 + 5;
+    const radius = cage ? 5 : selected.dungeon ? DUNGEON_ICON_SIZE / 2 + 5 : ICON_SIZE / 2 + 5;
     ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();

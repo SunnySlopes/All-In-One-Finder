@@ -260,8 +260,9 @@ export class BiomeColorPanel {
     void this.applyHighlightToMap();
   }
 
-  private async setScheme(scheme: BiomeGroupSchemeId): Promise<void> {
-    this.scheme = scheme;
+  /** User-facing scheme change (map sidebar + NoSlime avoid dialog). Persists via map session. */
+  async setScheme(scheme: BiomeGroupSchemeId): Promise<void> {
+    this.scheme = parseBiomeGroupScheme(scheme);
     this.highlighted.clear();
     this.syncSchemeButtons();
     this.paintList();

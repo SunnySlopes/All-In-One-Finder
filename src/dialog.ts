@@ -59,6 +59,44 @@ export function showNotice(message: string, closeKey = 'common.dialog.close'): v
   };
 }
 
+/**
+ * Blocking notice layered above an already-open `#dialog` (e.g. NoSlime avoid
+ * picker). Does not replace dialog contents or dismiss the underlying modal.
+ */
+export function showStackedNotice(
+  message: string,
+  closeKey = 'common.dialog.close',
+): Promise<void> {
+  const modal = document.querySelector<HTMLElement>('#modal')!;
+  modal.querySelector('.modal-stack-notice')?.remove();
+
+  const layer = document.createElement('div');
+  layer.className = 'modal-stack-notice';
+  layer.innerHTML = `
+    <div class="modal-stack-panel">
+      <div>${escapeText(message)}</div>
+      <div class="row"><button type="button" class="btn primary sm" data-choice="dismiss" data-i18n="${closeKey}"></button></div>
+    </div>
+  `;
+  applyI18n(layer);
+  modal.classList.add('show');
+  modal.append(layer);
+
+  return new Promise((resolve) => {
+    const close = () => {
+      layer.remove();
+      resolve();
+    };
+    layer.querySelector('button')!.addEventListener('click', (event) => {
+      event.stopPropagation();
+      close();
+    });
+    layer.addEventListener('click', (event) => {
+      if (event.target === layer) close();
+    });
+  });
+}
+
 export function ask(message: string, buttons: { id: string; key: string }[]): Promise<string> {
   const modal = document.querySelector<HTMLElement>('#modal')!;
   const dialog = document.querySelector<HTMLElement>('#dialog')!;

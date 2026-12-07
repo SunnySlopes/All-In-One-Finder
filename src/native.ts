@@ -138,6 +138,77 @@ export interface SlimeStatus {
   hits: SlimeHit[];
 }
 
+export interface NoSlimeHit {
+  seed: string;
+  x: number;
+  z: number;
+  area: number;
+  slime: number;
+  chunks: number;
+  avoidX: number;
+  avoidY: number;
+}
+
+export interface NoSlimeStatus {
+  running: boolean;
+  done: boolean;
+  paused: boolean;
+  stage: number;
+  current: number;
+  total: number;
+  elapsedMs: number;
+  seedIndex: number;
+  seedCount: number;
+  error: string;
+  hits: NoSlimeHit[];
+}
+
+export interface NoSlimeBiomeInfo {
+  id: number;
+  name: string;
+}
+
+export interface DungeonSpawnerHit {
+  x: number;
+  y: number;
+  z: number;
+  xr: number;
+  zr: number;
+  mob: number;
+  layer: number;
+  source: number;
+}
+
+export interface DungeonHit {
+  seed: string;
+  x: number;
+  y: number;
+  z: number;
+  xr: number;
+  zr: number;
+  mob: number;
+  layer: number;
+  source: number;
+  cluster: boolean;
+  links: number;
+  originDistance: number;
+  spawners: DungeonSpawnerHit[];
+}
+
+export interface DungeonStatus {
+  running: boolean;
+  done: boolean;
+  paused: boolean;
+  pausePending: boolean;
+  tiled: boolean;
+  tileIndex: number;
+  tileTotal: number;
+  seedIndex: number;
+  seedCount: number;
+  error: string;
+  hits: DungeonHit[];
+}
+
 export interface WitchHit {
   seed: string;
   x: number;
@@ -536,6 +607,7 @@ function seedText(value: bigint | number | string): string {
 const HIT_POLL_OPS = new Set([
   'searchPoll',
   'slimeFarmPoll',
+  'noslimePoll',
   'witchSearchPoll',
   'riverSearchPoll',
   'flowerFarmPoll',
@@ -544,12 +616,14 @@ const HIT_POLL_OPS = new Set([
   'fortressSearchPoll',
   'multiMonumentSearchPoll',
   'doubleMonumentSearchPoll',
+  'dungeonPoll',
 ]);
 
 /** start RPC → 该搜索器在全局占用里的 id。 */
 const START_OWNER: Record<string, (args: Record<string, unknown> | undefined) => SearcherId> = {
   searchStart: (args) => (args?.page === 'lowy-fast' ? 'LowYPitDripstoneCave' : 'LowYDripstoneCave'),
   slimeFarmStart: () => 'SlimeChunk',
+  noslimeStart: () => 'NoSlimeChunk',
   witchSearchStart: () => 'LowYSwampHut',
   riverSearchStart: () => 'River',
   flowerFarmStart: () => 'FlowerFarm',
@@ -558,12 +632,14 @@ const START_OWNER: Record<string, (args: Record<string, unknown> | undefined) =>
   fortressSearchStart: (args) => (Number(args?.mode) === 1 ? 'NetherFortressOverall' : 'NetherFortressCross'),
   doubleMonumentSearchStart: () => 'DoubleMonument',
   multiMonumentSearchStart: () => 'MultiMonument',
+  dungeonStart: () => 'Dungeon',
 };
 
 /** poll RPC → 归属该 poll 的搜索器（两个低Y tab / 两个堡垒 tab 共用一个 poll）。 */
 const POLL_OWNERS: Record<string, SearcherId[]> = {
   searchPoll: ['LowYDripstoneCave', 'LowYPitDripstoneCave'],
   slimeFarmPoll: ['SlimeChunk'],
+  noslimePoll: ['NoSlimeChunk'],
   witchSearchPoll: ['LowYSwampHut'],
   riverSearchPoll: ['River'],
   flowerFarmPoll: ['FlowerFarm'],
@@ -572,6 +648,7 @@ const POLL_OWNERS: Record<string, SearcherId[]> = {
   fortressSearchPoll: ['NetherFortressCross', 'NetherFortressOverall'],
   multiMonumentSearchPoll: ['MultiMonument'],
   doubleMonumentSearchPoll: ['DoubleMonument'],
+  dungeonPoll: ['Dungeon'],
 };
 
 function releaseRunLockForPoll(op: string): void {

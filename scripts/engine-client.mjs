@@ -44,6 +44,16 @@ const OPS = [
   'geodePoll',
   'geodeStop',
   'geodeChunk',
+  'noslimeStart',
+  'noslimePoll',
+  'noslimeStop',
+  'noslimeListBiomes',
+  'dungeonStart',
+  'dungeonPoll',
+  'dungeonStop',
+  'dungeonPause',
+  'dungeonResume',
+  'dungeonVersions',
 ];
 
 export async function createEngineClient({ exe, dll, timeoutMs = 180000 }) {

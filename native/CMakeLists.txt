@@ -28,6 +28,8 @@ set(DOUBLE "${CMAKE_SOURCE_DIR}/../tools/doublemonument")
 set(FLOWER "${CMAKE_SOURCE_DIR}/../tools/flower")
 set(TRIAL "${CMAKE_SOURCE_DIR}/../tools/trial")
 set(GEODE "${CMAKE_SOURCE_DIR}/../tools/geode")
+set(NOSLIME "${CMAKE_SOURCE_DIR}/../tools/noslime")
+set(DUNGEON "${CMAKE_SOURCE_DIR}/../tools/dungeon")
 # 结构内容求值（古城箱子 / 海绵房 / 战利品）：独立子模块；作为子项目时
 # 复用本仓的公共 cubiomes，不读取 tools/loots/cubiomes。
 set(LOOTS "${CMAKE_SOURCE_DIR}/../tools/loots")
@@ -264,6 +266,58 @@ target_compile_options(geode_bridge PRIVATE
 
 # geode 的要塞/矿井/覆盖源码已并入 geode_objs，此处不再单独成库。
 
+# NoSlime：只编搜索核 + biome helpers；cubiomes / SlimeOptimizer 复用 allinone 已有 TU。
+add_library(noslime_objs OBJECT
+  "${NOSLIME}/src/noslime_search.cpp"
+  "${NOSLIME}/src/biomes.cpp"
+)
+set_target_properties(noslime_objs PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(noslime_objs PRIVATE
+  "${NOSLIME}/include"
+  "${NOSLIME}"
+  "${CMAKE_SOURCE_DIR}/../tools"
+  "${CUBI}"
+  "${SLIMEOPT}/include"
+)
+target_compile_options(noslime_objs PRIVATE
+  -O3 -DNDEBUG -fwrapv -fexceptions -ffp-contract=off -fno-lto
+  -ffunction-sections -fdata-sections
+  -include "${NOSLIME}/cxx_compat/pre_cubiomes.h"
+)
+
+# Dungeon：自有搜索 + mineshaft 回放；地形复用 geode_objs，矿井生成复用 geode mineshaft_gen。
+# biome_mineshaft / worldgen_bridge 与 tools/loots 同名符号冲突：声明来自
+# dungeon 的 worldgen.h / pieces_c.h，实现直接链 loots。
+add_library(dungeon_objs OBJECT
+  "${DUNGEON}/src/dungeon_search.cpp"
+  "${DUNGEON}/src/dungeon_multi.cpp"
+  "${DUNGEON}/src/mineshaft_search.cpp"
+  "${DUNGEON}/src/version.cpp"
+  "${DUNGEON}/src/mineshaft/mineshaft_replay.cpp"
+  "${DUNGEON}/src/mineshaft/rng.cpp"
+  "${DUNGEON}/src/mineshaft/mineshaft_origins.c"
+)
+set_target_properties(dungeon_objs PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(dungeon_objs PRIVATE
+  "${DUNGEON}/include"
+  "${DUNGEON}/src"
+  "${DUNGEON}/src/mineshaft"
+  "${GEODE}/src"
+  "${GEODE}/data"
+  "${GEODE}/src/structure_layout"
+  "${GEODE}/src/mineshaft_gen"
+  "${CUBI263}"
+  "${CUBI}"
+)
+target_compile_definitions(dungeon_objs PRIVATE
+  _WIN32
+  CUBIOMES_REVISION="ea575d85536eba8e89a4e2a0528a60d2094221c8"
+  CUBIOMES_FINGERPRINT=0xea575d85536eba8eULL
+)
+target_compile_options(dungeon_objs PRIVATE
+  -O3 -DNDEBUG -fwrapv -fexceptions -ffp-contract=off -fno-lto
+  -ffunction-sections -fdata-sections
+)
 
 # 河流：river-native 引擎。只编 search.cpp（引擎本体）+ coverage.cpp（计分几何）。
 # 不编 storage.cpp / protocol.cpp：它们只为 CLI/JSON 导出服务，会额外拖入 953 KB 的
@@ -320,6 +374,8 @@ set(HOT_CXX
   trial_detail.cpp
   stronghold_detail.cpp
   geode_host.cpp
+  noslime_host.cpp
+  dungeon_host.cpp
   search_gate.cpp
   "${SLIME}/slime_search.cpp"
   "${SLIMEOPT}/src/geometry.cpp"
@@ -374,6 +430,8 @@ add_library(allinone SHARED
   $<TARGET_OBJECTS:geode_bridge>
   $<TARGET_OBJECTS:river_native_objs>
   $<TARGET_OBJECTS:river_cubiomes_shim>
+  $<TARGET_OBJECTS:noslime_objs>
+  $<TARGET_OBJECTS:dungeon_objs>
   ${ALLINONE_BINDING_SOURCES}
 )
 set_target_properties(allinone PROPERTIES
@@ -397,6 +455,11 @@ target_include_directories(allinone PRIVATE
   "${RN}"
   "${RN}/src"
   "${RN}/third_party"
+  "${NOSLIME}/include"
+  "${DUNGEON}/include"
+  "${DUNGEON}/src"
+  "${DUNGEON}/src/mineshaft"
+  "${GEODE}/src/mineshaft_gen"
 )
 target_compile_definitions(allinone PRIVATE
   _WIN32

@@ -12,7 +12,7 @@
     },
     "about": {
       "title": "About",
-      "body": "All-In-One Finder {version}\nLicense\nThis software is distributed under the GNU General Public License v3 (GPL-3.0-only).\n\nAcknowledgements\nThanks to all contributors. Without your contributions, this finder would not exist.\nUI Author: SunnySlopes, inspired by SlimeFinderGUI, author: Bot_City\nMap display: https://github.com/xpple/cubiomes, authors: Cubitect, xpple\nLow-Y Swamp Hut: https://github.com/M33Galaxy/LowYSwampHutFinderBase, authors: M33_Galaxy, SunnySlopes\nRiver: https://github.com/SunnySlopes/DrownedCombinedFinder, author: qk-yiyihehe\n(river kernel derived from https://github.com/Melationin/RiverFinder, author: Ruo_Mo)\nLow-Y Dripstone Cave and Large-Pit Low-Y Dripstone Cave: https://github.com/SunnySlopes/LowYDripstoneCaveFinderBase, author: SunnySlopes\nSlime Chunks: https://github.com/CITYWIDESIGN/SlimeRadar,\nhttps://github.com/CITYWIDESIGN/SlimeOptimizer, author: Bot_City\nDouble Ocean Monument: https://github.com/SunnySlopes/doubleMonumentFinderBase, author: SunnySlopes\nMulti Ocean Monument: https://github.com/SunnySlopes/DoubleMonumentForFixedSeed, authors: Whisperlyric, SunnySlopes\nNether Fortress Crossroads, Nether Fortress Large Range: https://github.com/SunnySlopes/FortressFinderBase, author: SunnySlopes\nTrial Spawner: https://github.com/SunnySlopes/trial-spawner-native, authors: qk-yiyihehe\nBudding Amethyst: https://github.com/SunnySlopes/geode-native, authors: qk-yiyihehe\nAll Flower Farm Searcher: https://github.com/SunnySlopes/FlowerFinderBase, author: SunnySlopes\nLoot layers: https://github.com/SunnySlopes/LootsFinder, author: SunnySlopes\nThe Low-Y Dripstone Cave Searcher and All Flower Farm Searcher also guided by M33_Galaxy."
+      "body": "All-In-One Finder {version}\nLicense\nThis software is distributed under the GNU General Public License v3 (GPL-3.0-only).\n\nAcknowledgements\nThanks to all contributors. Without your contributions, this finder would not exist.\nUI Author: SunnySlopes, inspired by SlimeFinderGUI, author: Bot_City\nMap display: https://github.com/xpple/cubiomes, authors: Cubitect, xpple\nLow-Y Swamp Hut: https://github.com/M33Galaxy/LowYSwampHutFinderBase, authors: M33_Galaxy, SunnySlopes\nRiver: https://github.com/SunnySlopes/DrownedCombinedFinder, author: qk-yiyihehe\n(river kernel derived from https://github.com/Melationin/RiverFinder, author: Ruo_Mo)\nLow-Y Dripstone Cave and Large-Pit Low-Y Dripstone Cave: https://github.com/SunnySlopes/LowYDripstoneCaveFinderBase, author: SunnySlopes\nSlime Chunks: https://github.com/CITYWIDESIGN/SlimeRadar,\nhttps://github.com/CITYWIDESIGN/SlimeOptimizer, author: Bot_City\nNo Slime: https://github.com/SunnySlopes/NoSlimeFinderBase, author: SunnySlopes\nDouble Ocean Monument: https://github.com/SunnySlopes/doubleMonumentFinderBase, author: SunnySlopes\nMulti Ocean Monument: https://github.com/SunnySlopes/DoubleMonumentForFixedSeed, authors: Whisperlyric, SunnySlopes\nNether Fortress Crossroads, Nether Fortress Large Range: https://github.com/SunnySlopes/FortressFinderBase, author: SunnySlopes\nTrial Spawner: https://github.com/SunnySlopes/trial-spawner-native, authors: qk-yiyihehe\nBudding Amethyst: https://github.com/SunnySlopes/geode-native, authors: qk-yiyihehe\nAll Flower Farm Searcher: https://github.com/SunnySlopes/FlowerFinderBase, author: SunnySlopes\nDungeon: https://github.com/SunnySlopes/DungeonFinder, author: SunnySlopes\nLoot layers: https://github.com/SunnySlopes/LootsFinder, author: SunnySlopes\nThe Low-Y Dripstone Cave Searcher and All Flower Farm Searcher also guided by M33_Galaxy."
     },
     "searcher": {
       "map": "Map",
@@ -21,13 +21,15 @@
       "LowYDripstoneCave": "Low-Y Dripstone Cave",
       "LowYPitDripstoneCave": "Large-pit Dripstone Cave",
       "SlimeChunk": "Slime Chunks",
+      "NoSlimeChunk": "No Slime",
       "DoubleMonument": "Double Monument",
       "MultiMonument": "Multi Monument",
       "NetherFortressCross": "Fortress Crossroads",
       "NetherFortressOverall": "Fortress Large Range",
       "TrialSpawner": "Trial Spawner",
       "BuddingAmethyst": "Budding Amethyst",
-      "FlowerFarm": "All Flower Farm"
+      "FlowerFarm": "All Flower Farm",
+      "Dungeon": "Dungeon"
     },
     "search": {
       "seed": "Seed",
@@ -473,6 +475,65 @@
     "equivalentArea": "Equivalent area",
     "generatedArea": "Total area",
     "chunks": "Slime chunks"
+  },
+  "noslime": {
+    "minArea": "Minimum non-slime chunk area",
+    "biomeY": "Biome sample Y",
+    "help": "Searches for the AFK point with the largest non-slime chunk (and optional avoided-biome) area inside the spawn ring.",
+    "avoidBiomes": "Avoid biomes…",
+    "avoidTitle": "Avoid biomes",
+    "avoidHelp": "Checked biomes do not count toward the non-slime chunk ring area.",
+    "avoidSelectAll": "Select all",
+    "avoidClear": "Clear",
+    "avoidConfirm": "OK",
+    "avoidNone": "No biomes avoided",
+    "avoidSelected": "{n} biomes selected",
+    "avoidAllBlocked": "Every biome is excluded, so the search would find nothing. Uncheck some biomes before leaving.",
+    "unsuitableBiomeArea": "Excluded biome area",
+    "area": "Non-slime chunk area",
+    "slime": "Slime chunk area",
+    "chunks": "Slime chunks",
+    "stage": {
+      "0": "Idle",
+      "1": "Prefilter",
+      "2": "Scan",
+      "3": "Biome check",
+      "4": "Biome check",
+      "5": "Done",
+      "6": "Cancelled",
+      "7": "Error",
+      "8": "Biome check"
+    }
+  },
+  "dungeon": {
+    "help": "Finds confirmed dungeon/mineshaft spawners; multi mode finds AFK spots covering several spawners within radius 16.",
+    "mode": "Mode",
+    "modeSingle": "single",
+    "modeMulti": "multi",
+    "singleAreaMax": "Single mode search side must not exceed {max}.",
+    "minLinks": "Min links",
+    "tileBlocks": "Tile size",
+    "tileProgress": "Tile {done}/{total}",
+    "mobs": "Spawner types",
+    "layers": "Layers",
+    "sources": "Sources",
+    "mob": {
+      "skeleton": "Skeleton",
+      "zombie": "Zombie",
+      "spider": "Spider",
+      "caveSpider": "Cave spider"
+    },
+    "layer": {
+      "normal": "Normal",
+      "deep": "Deep"
+    },
+    "source": {
+      "dungeon": "Dungeon",
+      "mineshaft": "Mineshaft"
+    },
+    "links": "Spawners",
+    "markers": "Dungeon spawner markers",
+    "y": "Y"
   },
   "lowyswamphut": {
     "maxY": "Max Y",

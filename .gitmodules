@@ -47,3 +47,10 @@
 	path = tools/loots
 	url = https://github.com/SunnySlopes/LootsFinder
 	branch = main
+[submodule "tools/noslime"]
+	path = tools/noslime
+	url = https://github.com/SunnySlopes/NoSlimeFinderBase
+[submodule "tools/dungeon"]
+	path = tools/dungeon
+	url = https://github.com/SunnySlopes/DungeonFinder
+	branch = master

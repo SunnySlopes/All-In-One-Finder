@@ -5,16 +5,20 @@ import { geodeMapVersion, type GeodeView } from './geode';
 import { applyI18n, biomeLabel, t } from './i18n';
 import type { MapView } from './map';
 import type {
+  DungeonHit,
   FlowerHit,
   FortressHit,
   GeodeHit,
   MonumentHit,
+  NoSlimeHit,
   RiverHit,
   SearchHit,
   SlimeHit,
   TrialHit,
   WitchHit,
 } from './native';
+import { dungeonMapVersion } from './dungeon';
+import { noslimeMapVersion, type NoSlimeVersionGroup } from './noslime';
 import { riverMapVersion } from './river';
 import { isDripstoneTab, type SearcherId } from './searchers';
 import { slimeMapVersion, type SlimeVersionGroup } from './slime';
@@ -34,7 +38,7 @@ export interface TrialWindowView {
   shortSide: number;
 }
 
-type Display = 'lowy' | 'slime' | 'witch' | 'river' | 'monument' | 'fortress' | 'flower' | 'trial' | 'geode';
+type Display = 'lowy' | 'slime' | 'noslime' | 'witch' | 'river' | 'monument' | 'fortress' | 'flower' | 'trial' | 'geode' | 'dungeon';
 export type WitchSortMode = 'height' | 'distance';
 
 /**
@@ -81,14 +85,18 @@ function displayFor(tab: SearcherId): Display | null {
   if (tab === 'LowYSwampHut') return 'witch';
   if (tab === 'River') return 'river';
   if (tab === 'SlimeChunk') return 'slime';
+  if (tab === 'NoSlimeChunk') return 'noslime';
   if (tab === 'FlowerFarm') return 'flower';
   if (tab === 'TrialSpawner') return 'trial';
   if (tab === 'BuddingAmethyst') return 'geode';
   if (tab === 'DoubleMonument' || tab === 'MultiMonument') return 'monument';
   if (tab === 'NetherFortressCross' || tab === 'NetherFortressOverall') return 'fortress';
+  if (tab === 'Dungeon') return 'dungeon';
   if (isDripstoneTab(tab)) return 'lowy';
   return null;
 }
+
+const DUNGEON_MOB = ['skeleton', 'zombie', 'spider', 'caveSpider'] as const;
 
 function monumentFocus(hit: MonumentHit): { x: number; z: number } {
   if (hit.mode === 1) {
@@ -113,6 +121,12 @@ export class ResultsColumn {
   private exportAllBtn!: HTMLButtonElement;
   private hits: SearchHit[] = [];
   private slimeHits: SlimeHit[] = [];
+  private noslimeHits: NoSlimeHit[] = [];
+  private noslimeVersion: NoSlimeVersionGroup = 'modern';
+  private noslimeBiomeYProvider: (() => number) | null = null;
+  private dungeonHits: DungeonHit[] = [];
+  private dungeonCluster = false;
+  private dungeonVersion = '26.3';
   private witchHits: WitchHit[] = [];
   private flowerHits: FlowerHit[] = [];
   private flowerVersion: FlowerVersionTier = 'latest';
@@ -369,6 +383,52 @@ export class ResultsColumn {
     this.slimeConvert = convert;
     this.slimeVersion = version;
     if (this.viewTab === 'SlimeChunk' || this.viewTab === 'map') this.display = 'slime';
+    this.updateSpawnUi();
+    this.paint();
+  }
+
+  clearNoSlime(version: NoSlimeVersionGroup, listMode = false): void {
+    this.noslimeHits = [];
+    this.noslimeVersion = version;
+    this.listMode = listMode;
+    if (this.viewTab !== 'map') this.listModeByTab[this.viewTab] = listMode;
+    if (this.viewTab === 'NoSlimeChunk' || this.viewTab === 'map') this.display = 'noslime';
+    this.map.clearSpawnCircles();
+    this.updateSpawnUi();
+    this.paint();
+  }
+
+  setNoSlimeHits(hits: NoSlimeHit[], version: NoSlimeVersionGroup): void {
+    this.noslimeHits = hits;
+    this.noslimeVersion = version;
+    if (this.viewTab === 'NoSlimeChunk' || this.viewTab === 'map') this.display = 'noslime';
+    this.updateSpawnUi();
+    this.paint();
+  }
+
+  /** Jump Y follows the NoSlime panel's current biome-sample Y field. */
+  setNoSlimeBiomeYProvider(provider: () => number): void {
+    this.noslimeBiomeYProvider = provider;
+  }
+
+  clearDungeon(cluster: boolean, version: string, listMode = false): void {
+    this.dungeonHits = [];
+    this.dungeonCluster = cluster;
+    this.dungeonVersion = version;
+    this.listMode = listMode;
+    if (this.viewTab !== 'map') this.listModeByTab[this.viewTab] = listMode;
+    if (this.viewTab === 'Dungeon' || this.viewTab === 'map') this.display = 'dungeon';
+    this.map.setDungeonMarkers([]);
+    this.map.clearSpawnCircles();
+    this.updateSpawnUi();
+    this.paint();
+  }
+
+  setDungeonHits(hits: DungeonHit[], cluster: boolean, version: string): void {
+    this.dungeonHits = sortDungeonHits(hits, cluster);
+    this.dungeonCluster = cluster;
+    this.dungeonVersion = version;
+    if (this.viewTab === 'Dungeon' || this.viewTab === 'map') this.display = 'dungeon';
     this.updateSpawnUi();
     this.paint();
   }
@@ -733,6 +793,16 @@ export class ResultsColumn {
     if (this.display === 'slime') {
       this.exportSeedsBtn.disabled = this.slimeHits.length === 0;
       this.exportAllBtn.disabled = this.slimeHits.length === 0;
+      return;
+    }
+    if (this.display === 'noslime') {
+      this.exportSeedsBtn.disabled = this.noslimeHits.length === 0;
+      this.exportAllBtn.disabled = this.noslimeHits.length === 0;
+      return;
+    }
+    if (this.display === 'dungeon') {
+      this.exportSeedsBtn.disabled = this.dungeonHits.length === 0;
+      this.exportAllBtn.disabled = this.dungeonHits.length === 0;
       return;
     }
     this.exportSeedsBtn.disabled = !(this.listMode && this.hits.length > 0);
@@ -1293,6 +1363,14 @@ export class ResultsColumn {
       this.paintSlime();
       return;
     }
+    if (this.display === 'noslime') {
+      this.paintNoSlime();
+      return;
+    }
+    if (this.display === 'dungeon') {
+      this.paintDungeon();
+      return;
+    }
     if (this.display === 'witch') {
       this.renderWitch(true);
       return;
@@ -1416,6 +1494,146 @@ export class ResultsColumn {
       });
     });
     applyI18n(this.list);
+  }
+
+  private paintNoSlime(): void {
+    this.exportSeedsBtn.disabled = this.noslimeHits.length === 0;
+    this.exportAllBtn.disabled = this.noslimeHits.length === 0;
+    if (!this.noslimeHits.length) {
+      this.list.innerHTML = `<div class="hint results-empty" data-i18n="common.results.empty"></div>`;
+      applyI18n(this.list);
+      return;
+    }
+    this.list.innerHTML = this.noslimeHits
+      .map(
+        (hit, index) => `<article class="result-card" data-index="${index}">
+        <div class="result-seed">${escapeText(hit.seed)}</div>
+        <div class="result-coords">
+          <span>(${hit.x}, ${hit.z})</span>
+          <button type="button" class="icon-btn result-copy" data-i18n-title="common.results.copy" data-index="${index}" data-i18n-aria-label="common.results.copy">⧉</button>
+        </div>
+        <div class="result-stats">
+          <span>${escapeText(t('noslime.area'))} ${hit.area}</span>
+          <span>${escapeText(t('noslime.slime'))} ${hit.slime}</span>
+          <span>${escapeText(t('noslime.chunks'))} ${hit.chunks}</span>
+          ${
+            hit.avoidX || hit.avoidY
+              ? `<span>${escapeText(t('noslime.unsuitableBiomeArea'))} ${hit.avoidX + hit.avoidY}</span>`
+              : ''
+          }
+        </div>
+      </article>`,
+      )
+      .join('');
+    this.list.querySelectorAll<HTMLElement>('.result-card').forEach((card) => {
+      card.addEventListener('click', (event) => {
+        if ((event.target as HTMLElement).closest('.result-copy')) return;
+        const hit = this.noslimeHits[Number(card.dataset.index)];
+        if (!hit) return;
+        this.setJumpCoords(hit.x, hit.z);
+        this.performNoSlimeJump(hit);
+      });
+    });
+    this.list.querySelectorAll<HTMLButtonElement>('.result-copy').forEach((button) => {
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const hit = this.noslimeHits[Number(button.dataset.index)];
+        if (!hit) return;
+        void navigator.clipboard.writeText(`/tp ${hit.x} -64 ${hit.z}`);
+      });
+    });
+    applyI18n(this.list);
+  }
+
+  private paintDungeon(): void {
+    this.exportSeedsBtn.disabled = this.dungeonHits.length === 0;
+    this.exportAllBtn.disabled = this.dungeonHits.length === 0;
+    if (!this.dungeonHits.length) {
+      this.list.innerHTML = `<div class="hint results-empty" data-i18n="common.results.empty"></div>`;
+      applyI18n(this.list);
+      return;
+    }
+    this.list.innerHTML = this.dungeonHits
+      .map((hit, index) => {
+        const mob = t(`dungeon.mob.${DUNGEON_MOB[hit.mob] ?? 'zombie'}`);
+        const extra = hit.cluster
+          ? `<span>${escapeText(t('dungeon.links'))} ${hit.links}</span>`
+          : `<span>${escapeText(mob)}</span>`;
+        return `<article class="result-card" data-index="${index}">
+        <div class="result-seed">${escapeText(hit.seed)}</div>
+        <div class="result-coords">
+          <span>(${hit.x}, ${hit.y}, ${hit.z})</span>
+          <button type="button" class="icon-btn result-copy" data-i18n-title="common.results.copy" data-index="${index}" data-i18n-aria-label="common.results.copy">⧉</button>
+        </div>
+        <div class="result-stats">${extra}</div>
+      </article>`;
+      })
+      .join('');
+    this.list.querySelectorAll<HTMLElement>('.result-card').forEach((card) => {
+      card.addEventListener('click', (event) => {
+        if ((event.target as HTMLElement).closest('.result-copy')) return;
+        const hit = this.dungeonHits[Number(card.dataset.index)];
+        if (!hit) return;
+        this.setJumpCoords(hit.x, hit.z);
+        this.performDungeonJump(hit);
+      });
+    });
+    this.list.querySelectorAll<HTMLButtonElement>('.result-copy').forEach((button) => {
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const hit = this.dungeonHits[Number(button.dataset.index)];
+        if (!hit) return;
+        void navigator.clipboard.writeText(`/tp ${hit.x} ${hit.y} ${hit.z}`);
+      });
+    });
+    applyI18n(this.list);
+  }
+
+  private performNoSlimeJump(hit: NoSlimeHit): void {
+    this.spawnCheck.checked = true;
+    const jumpY = this.noslimeBiomeYProvider?.() ?? -63;
+    const jump = () => {
+      this.map.clearSpawnCircles();
+      this.map.jumpTo({
+        x: hit.x,
+        z: hit.z,
+        seed: hit.seed,
+        y: jumpY,
+        dimension: 0,
+        mcVersion: noslimeMapVersion(this.noslimeVersion, this.map.getVersionName()),
+        slimeChunks: true,
+        spawnCircles: true,
+      });
+    };
+    requestAnimationFrame(jump);
+  }
+
+  private performDungeonJump(hit: DungeonHit): void {
+    this.spawnCheck.checked = false;
+    const markers = hit.cluster
+      ? hit.spawners.map((spawner) => ({
+          x: spawner.x,
+          y: spawner.y,
+          z: spawner.z,
+          mob: spawner.mob,
+          source: spawner.source,
+        }))
+      : [{ x: hit.x, y: hit.y, z: hit.z, mob: hit.mob, source: hit.source }];
+    const jump = () => {
+      this.map.clearSpawnCircles();
+      this.map.jumpTo({
+        x: hit.x,
+        z: hit.z,
+        seed: hit.seed,
+        // Keep the map sample Y; only force overworld when not already there.
+        ...(this.map.getDim() !== 0 ? { dimension: 0 } : {}),
+        mcVersion: dungeonMapVersion(this.dungeonVersion, this.map.getVersionName()),
+        spawnCircles: false,
+      });
+      // Temporary overlay for this result only (never all search hits).
+      this.map.setDungeonMarkers(markers);
+    };
+    requestAnimationFrame(jump);
   }
 
   /**
@@ -1544,6 +1762,26 @@ export class ResultsColumn {
       );
       return;
     }
+    if (this.display === 'noslime') {
+      this.saveGrouped(
+        this.noslimeHits,
+        'noslime-results.txt',
+        (hit) =>
+          `/tp ${hit.x} -64 ${hit.z} area=${hit.area} slime=${hit.slime} chunks=${hit.chunks} dist=${distance(hit.x, hit.z)}`,
+      );
+      return;
+    }
+    if (this.display === 'dungeon') {
+      this.saveGrouped(
+        this.dungeonHits,
+        'dungeon-results.txt',
+        (hit) =>
+          hit.cluster
+            ? `/tp ${hit.x} ${hit.y} ${hit.z} links=${hit.links} dist=${distance(hit.x, hit.z)}`
+            : `/tp ${hit.x} ${hit.y} ${hit.z} mob=${DUNGEON_MOB[hit.mob] ?? hit.mob}`,
+      );
+      return;
+    }
     if (this.display === 'monument') {
       const multi = this.monumentTab === 'MultiMonument';
       this.saveGrouped(this.monumentHits, 'monument-results.txt', (hit) => {
@@ -1648,21 +1886,25 @@ export class ResultsColumn {
     const seedSource =
       this.display === 'slime'
         ? this.slimeHits
-        : this.display === 'witch'
-          ? this.witchHits
-          : this.display === 'river'
-            ? this.riverHits
-            : this.display === 'flower'
-              ? this.flowerHits
-              : this.display === 'trial'
-                ? this.trialHits
-                : this.display === 'geode'
-                  ? this.geodeHits
-                  : this.display === 'monument'
-                    ? this.monumentHits
-                    : this.display === 'fortress'
-                      ? this.fortressHits
-                      : this.hits;
+        : this.display === 'noslime'
+          ? this.noslimeHits
+          : this.display === 'dungeon'
+            ? this.dungeonHits
+            : this.display === 'witch'
+              ? this.witchHits
+              : this.display === 'river'
+                ? this.riverHits
+                : this.display === 'flower'
+                  ? this.flowerHits
+                  : this.display === 'trial'
+                    ? this.trialHits
+                    : this.display === 'geode'
+                      ? this.geodeHits
+                      : this.display === 'monument'
+                        ? this.monumentHits
+                        : this.display === 'fortress'
+                          ? this.fortressHits
+                          : this.hits;
     const seeds = [...new Set(seedSource.map((hit) => hit.seed))];
     this.saveText('seeds.txt', seeds.join('\n'));
   }
@@ -1846,6 +2088,40 @@ function sortWitchHits(hits: WitchHit[], mode: WitchSortMode): WitchHit[] {
     sorted.sort((a, b) => a.x * a.x + a.z * a.z - (b.x * b.x + b.z * b.z));
   } else {
     sorted.sort((a, b) => a.y - b.y);
+  }
+  return sorted;
+}
+
+/** Squared 3D distance to world origin (matches multi `origin_distance`). */
+function dungeonOriginDist2(hit: DungeonHit): number {
+  return hit.x * hit.x + hit.y * hit.y + hit.z * hit.z;
+}
+
+/**
+ * Single: distance-to-origin ascending.
+ * Multi: links descending, then distance-to-origin ascending.
+ */
+function sortDungeonHits(hits: DungeonHit[], cluster: boolean): DungeonHit[] {
+  const sorted = [...hits];
+  if (cluster) {
+    sorted.sort((a, b) => {
+      if (a.links !== b.links) return b.links - a.links;
+      const da = dungeonOriginDist2(a);
+      const db = dungeonOriginDist2(b);
+      if (da !== db) return da - db;
+      if (a.x !== b.x) return a.x - b.x;
+      if (a.z !== b.z) return a.z - b.z;
+      return a.y - b.y;
+    });
+  } else {
+    sorted.sort((a, b) => {
+      const da = dungeonOriginDist2(a);
+      const db = dungeonOriginDist2(b);
+      if (da !== db) return da - db;
+      if (a.x !== b.x) return a.x - b.x;
+      if (a.z !== b.z) return a.z - b.z;
+      return a.y - b.y;
+    });
   }
   return sorted;
 }
