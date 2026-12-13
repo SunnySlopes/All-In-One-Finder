@@ -284,13 +284,33 @@ export class SearchPanel {
     if (gpu) this.allowGpu = gpu.checked;
   }
 
+  /**
+   * 两个低 Y 页共用面板，但种子按 tab 存在 formStates 里。
+   * 只改当前页的话，切到另一页时 applyState 会把旧种子盖回来。
+   * 大坑没有种子列表，始终跟随；普通溶洞只在自己是单种子时跟随。
+   */
+  private patchStoredSeed(id: SearcherId, seed: string, always: boolean): void {
+    const state = this.formStates[id];
+    if (!state) return;
+    if (!always && state.seedMode === 'list') return;
+    state.seed = seed;
+    const form = state.form;
+    if (form && typeof form === 'object') {
+      (form as Record<string, unknown>)['p-seed'] = seed;
+    }
+  }
+
   setSeedFromMap(seed: string): void {
-    // 只有“单种子”来源的 tab 才跟随地图/其他单种子页面的种子。
-    if (this.seedMode !== 'single') return;
-    if (!seed.trim()) return;
-    this.seed = seed.trim();
+    const value = seed.trim();
+    if (!value) return;
+    this.patchStoredSeed('LowYPitDripstoneCave', value, true);
+    this.patchStoredSeed('LowYDripstoneCave', value, false);
+    // 当前正看着大坑时，即使普通溶洞页停在种子列表，也要改大坑输入框。
+    const follows = this.searcher === 'LowYPitDripstoneCave' || this.seedMode === 'single';
+    if (!follows) return;
+    this.seed = value;
     const input = this.root.querySelector<HTMLInputElement>('#p-seed');
-    if (input) input.value = this.seed;
+    if (input) input.value = value;
   }
 
   load(versions: McVersion[]): void {

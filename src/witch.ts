@@ -282,7 +282,8 @@ export class WitchPanel {
   }
 
   private updateSortButtons(): void {
-    const enabled = this.hasResults && !this.running;
+    // 搜索进行中也允许排序：按钮已带 data-skip-run-lock，只按有没有结果开关。
+    const enabled = this.hasResults;
     this.sortByY.disabled = !enabled;
     this.sortByDistance.disabled = !enabled;
   }

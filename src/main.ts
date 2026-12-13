@@ -433,8 +433,10 @@ function show(which: SearcherId): void {
     map.commitDraft();
     panel.replaceChildren(map.root);
   } else if (which === 'LowYDripstoneCave' || which === 'LowYPitDripstoneCave') {
-    search.setSeedFromMap(map.getSeed());
+    // 先恢复该页自己的表单，再套用联动种子。顺序反了的话，
+    // 大坑/溶洞各自存档里的旧种子会把刚同步的值盖掉。
     search.setSearcher(which);
+    search.setSeedFromMap(map.getSeed());
     panel.replaceChildren(search.root);
   } else if (which === 'SlimeChunk') {
     slime.setSeedFromMap(map.getSeed());

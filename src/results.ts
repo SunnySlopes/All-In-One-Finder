@@ -2081,14 +2081,30 @@ function riverCard(hit: RiverHit, index: number, fullArea: number, pureRiver: bo
   </article>`;
 }
 
-/** 点击排序按钮时只重排当前结果：距离按 x²+z² 升序，高度按 y 升序。 */
+/** 到原点的水平距离平方，和“按距离排序”同一口径。 */
+function witchDist2(hit: WitchHit): number {
+  return hit.x * hit.x + hit.z * hit.z;
+}
+
+/**
+ * 点击排序按钮时只重排当前结果。
+ * 按高度：y 升序，同高度再按距离升序。
+ * 按距离：距离升序，同距离再按 y 升序。
+ */
 function sortWitchHits(hits: WitchHit[], mode: WitchSortMode): WitchHit[] {
   const sorted = [...hits];
-  if (mode === 'distance') {
-    sorted.sort((a, b) => a.x * a.x + a.z * a.z - (b.x * b.x + b.z * b.z));
-  } else {
-    sorted.sort((a, b) => a.y - b.y);
-  }
+  sorted.sort((a, b) => {
+    const dy = a.y - b.y;
+    const da = witchDist2(a);
+    const db = witchDist2(b);
+    if (mode === 'distance') {
+      if (da !== db) return da < db ? -1 : 1;
+      return dy;
+    }
+    if (dy !== 0) return dy;
+    if (da !== db) return da < db ? -1 : 1;
+    return 0;
+  });
   return sorted;
 }
 
