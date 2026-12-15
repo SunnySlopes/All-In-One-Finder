@@ -10,8 +10,8 @@ import { pickSeedListFile } from './search-seeds';
 import { lowyTierFromMap, resolveLowyMc, type LowyUiVersion } from './version-tiers';
 
 const LUCKY_AREA = 6000001 * 6000001;
-const LUCKY_BELOW = 0.75;
-const LOW_PROB = 0.85;
+const LUCKY_BELOW = 0.65;
+const LOW_PROB = 0.75;
 const DEFAULT_SIDE = 131072;
 const WORLD_SIDE = 60000001;
 /** Default minimum weighted area ratio: 70% (product default). */

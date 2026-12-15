@@ -278,6 +278,8 @@ target_include_directories(noslime_objs PRIVATE
   "${CMAKE_SOURCE_DIR}/../tools"
   "${CUBI}"
   "${SLIMEOPT}/include"
+  # Vendored radar header inside noslime (chunk-ring APIs); do not patch tools/slime/slimeradar.
+  "${NOSLIME}/slimeradar/src"
 )
 target_compile_options(noslime_objs PRIVATE
   -O3 -DNDEBUG -fwrapv -fexceptions -ffp-contract=off -fno-lto

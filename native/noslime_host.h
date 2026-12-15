@@ -34,13 +34,17 @@ struct NoSlimeRequest {
     int mc = 0;
     int threads = 1;
     int biomeY = -63;
-    int minArea = 49000;
+    int minArea = 0;
     int maxResults = 100;
     int candidateLimit = 0;
     int minX = 0;
     int maxX = 0;
     int minZ = 0;
     int maxZ = 0;
+    /* Region geometry: outer==0 => NOSLIME_RING_OUTER (128). */
+    int outer = 0;
+    int outerSquare = 0;
+    int excludeInner = 1;
     std::vector<int32_t> avoidIds;
     std::vector<int64_t> seeds;
 };

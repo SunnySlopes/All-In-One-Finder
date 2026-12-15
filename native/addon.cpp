@@ -1775,13 +1775,20 @@ Napi::Value NoSlimeStart(const Napi::CallbackInfo &info)
     request.mc = args.Get("mc").As<Napi::Number>().Int32Value();
     request.threads = args.Get("threads").As<Napi::Number>().Int32Value();
     request.biomeY = args.Has("biomeY") ? args.Get("biomeY").As<Napi::Number>().Int32Value() : -63;
-    request.minArea = args.Get("minArea").As<Napi::Number>().Int32Value();
+    request.minArea = args.Has("minArea") ? args.Get("minArea").As<Napi::Number>().Int32Value() : 0;
     request.maxResults = args.Has("maxResults") ? args.Get("maxResults").As<Napi::Number>().Int32Value() : 100;
     request.candidateLimit = args.Has("candidateLimit") ? args.Get("candidateLimit").As<Napi::Number>().Int32Value() : 0;
     request.minX = args.Get("minX").As<Napi::Number>().Int32Value();
     request.maxX = args.Get("maxX").As<Napi::Number>().Int32Value();
     request.minZ = args.Get("minZ").As<Napi::Number>().Int32Value();
     request.maxZ = args.Get("maxZ").As<Napi::Number>().Int32Value();
+    request.outer = args.Has("outer") ? args.Get("outer").As<Napi::Number>().Int32Value() : 0;
+    request.outerSquare = args.Has("outerSquare")
+                              ? (args.Get("outerSquare").As<Napi::Boolean>().Value() ? 1 : 0)
+                              : 0;
+    request.excludeInner = args.Has("excludeInner")
+                               ? (args.Get("excludeInner").As<Napi::Boolean>().Value() ? 1 : 0)
+                               : 1;
     request.seeds = readSeeds(info.Env(), args.Get("seeds"));
     if (args.Has("avoidIds") && args.Get("avoidIds").IsArray()) {
         Napi::Array arr = args.Get("avoidIds").As<Napi::Array>();

@@ -18,7 +18,7 @@ import type {
   WitchHit,
 } from './native';
 import { dungeonMapVersion } from './dungeon';
-import { noslimeMapVersion, type NoSlimeVersionGroup } from './noslime';
+import { noslimeMapVersion, type NoSlimeRangeConfig, type NoSlimeVersionGroup } from './noslime';
 import { riverMapVersion } from './river';
 import { isDripstoneTab, type SearcherId } from './searchers';
 import { slimeMapVersion, type SlimeVersionGroup } from './slime';
@@ -124,6 +124,8 @@ export class ResultsColumn {
   private noslimeHits: NoSlimeHit[] = [];
   private noslimeVersion: NoSlimeVersionGroup = 'modern';
   private noslimeBiomeYProvider: (() => number) | null = null;
+  private noslimeRangeProvider: (() => NoSlimeRangeConfig) | null = null;
+  private noslimeRangeConfig: NoSlimeRangeConfig | null = null;
   private dungeonHits: DungeonHit[] = [];
   private dungeonCluster = false;
   private dungeonVersion = '26.3';
@@ -409,6 +411,16 @@ export class ResultsColumn {
   /** Jump Y follows the NoSlime panel's current biome-sample Y field. */
   setNoSlimeBiomeYProvider(provider: () => number): void {
     this.noslimeBiomeYProvider = provider;
+  }
+
+  /** Live provider for the frozen no-slime region (search-time geometry). */
+  setNoSlimeRangeProvider(provider: () => NoSlimeRangeConfig): void {
+    this.noslimeRangeProvider = provider;
+  }
+
+  /** Snapshot used when painting spawn rings for the current result set. */
+  setNoSlimeRangeConfig(config: NoSlimeRangeConfig): void {
+    this.noslimeRangeConfig = { ...config };
   }
 
   clearDungeon(cluster: boolean, version: string, listMode = false): void {
@@ -1352,7 +1364,9 @@ export class ResultsColumn {
         event.stopPropagation();
         const hit = this.fortressHits[Number(button.dataset.index)];
         if (!hit) return;
-        void navigator.clipboard.writeText(`/tp ${hit.x} 64 ${hit.z}`);
+        // 1.18+ NetherFortressStructure ends with moveInsideHeights(random, 48, 70);
+        // span/cross hit.y is the post-shift base (normally 48), not the raw cubiomes ~64.
+        void navigator.clipboard.writeText(`/tp ${hit.x} ${hit.y} ${hit.z}`);
       });
     });
     applyI18n(this.list);
@@ -1592,8 +1606,32 @@ export class ResultsColumn {
   private performNoSlimeJump(hit: NoSlimeHit): void {
     this.spawnCheck.checked = true;
     const jumpY = this.noslimeBiomeYProvider?.() ?? -63;
+    const range =
+      this.noslimeRangeConfig ??
+      this.noslimeRangeProvider?.() ?? {
+        square: false,
+        outer: 128,
+        exclude24: true,
+      };
+    const outer = Math.max(1, Math.floor(range.outer) || 128);
     const jump = () => {
       this.map.clearSpawnCircles();
+      if (range.square) {
+        this.map.jumpTo({
+          x: hit.x,
+          z: hit.z,
+          seed: hit.seed,
+          y: jumpY,
+          dimension: 0,
+          mcVersion: noslimeMapVersion(this.noslimeVersion, this.map.getVersionName()),
+          slimeChunks: true,
+          spawnCircles: true,
+          spawnShape: 'square',
+          spawnOuter: outer,
+          spawnRadii: range.exclude24 ? [24] : undefined,
+        });
+        return;
+      }
       this.map.jumpTo({
         x: hit.x,
         z: hit.z,
@@ -1603,6 +1641,8 @@ export class ResultsColumn {
         mcVersion: noslimeMapVersion(this.noslimeVersion, this.map.getVersionName()),
         slimeChunks: true,
         spawnCircles: true,
+        spawnShape: 'circle',
+        spawnRadii: range.exclude24 ? [24, outer] : [outer],
       });
     };
     requestAnimationFrame(jump);
@@ -1820,7 +1860,7 @@ export class ResultsColumn {
       const span = this.fortressTab === 'NetherFortressOverall';
       this.saveGrouped(this.fortressHits, 'fortress-results.txt', (hit) => {
         if (span) {
-          return `/tp ${hit.x} 48 ${hit.z} span=${hit.spanX}*${hit.spanY}*${hit.spanZ} area=${hit.area} dist=${distance(hit.x, hit.z)}`;
+          return `/tp ${hit.x} ${hit.y} ${hit.z} span=${hit.spanX}*${hit.spanY}*${hit.spanZ} area=${hit.area} dist=${distance(hit.x, hit.z)}`;
         }
         return `/tp ${hit.x} ${hit.y} ${hit.z} ${crossingLabel(hit.crossings)} dist=${distance(hit.x, hit.z)}`;
       });

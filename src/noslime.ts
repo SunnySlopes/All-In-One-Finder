@@ -24,9 +24,18 @@ type SeedMode = 'single' | 'list';
 const DEFAULT_SIDE = 32768;
 const WORLD_SIDE = 60000001;
 const WORLD_COORD = 30000000;
-const DEFAULT_MIN_AREA = 49000;
-const RING_TOTAL = 49640;
+const DEFAULT_RANGE_OUTER = 128;
+const RANGE_OUTER_MIN = 1;
+const RANGE_OUTER_MAX = 512;
+const RANGE_INNER = 24;
 const MAX_RESULTS = 100;
+
+/** Frozen no-slime region used for search + result map overlays. */
+export type NoSlimeRangeConfig = {
+  square: boolean;
+  outer: number;
+  exclude24: boolean;
+};
 
 const VERSION_OPTIONS: { value: NoSlimeVersionGroup; label: string }[] = [
   { value: '1.18', label: '1.18' },
@@ -62,7 +71,9 @@ export class NoSlimePanel {
   private maxZ!: HTMLInputElement;
   private square!: HTMLInputElement;
   private side!: HTMLInputElement;
-  private minArea!: HTMLInputElement;
+  private rangeSquare!: HTMLInputElement;
+  private rangeOuter!: HTMLInputElement;
+  private rangeExclude24!: HTMLInputElement;
   private biomeY!: HTMLInputElement;
   private avoidSummary!: HTMLElement;
   private seedModeSelect!: HTMLSelectElement;
@@ -82,6 +93,12 @@ export class NoSlimePanel {
   private lastStage = Number.NaN;
   private lastStatus: NoSlimeStatus | null = null;
   private shownError = '';
+  /** Search-time freeze of the no-slime region (used when clicking results). */
+  private frozenRange: NoSlimeRangeConfig = {
+    square: false,
+    outer: DEFAULT_RANGE_OUTER,
+    exclude24: true,
+  };
   /** Shared with map biome-color panel so grouping matches the map tab. */
   private getBiomeGroupScheme: () => BiomeGroupSchemeId = () => DEFAULT_SCHEME;
   private setBiomeGroupScheme: (scheme: BiomeGroupSchemeId) => void = () => {};
@@ -118,9 +135,17 @@ export class NoSlimePanel {
           <button id="ns-reset" type="button" class="btn ghost sm" data-i18n="common.search.reset"></button>
           <button id="ns-border" type="button" class="btn ghost sm" data-i18n="common.search.border"></button>
         </div>
+        <div class="row">
+          <label class="check-row"><input id="ns-range-square" type="checkbox" /><span data-i18n="noslime.rangeSquare"></span></label>
+        </div>
         <div class="grid">
-          <label data-i18n="noslime.minArea"></label>
-          <input id="ns-min-area" type="number" min="0" max="${RING_TOTAL}" step="1" value="${DEFAULT_MIN_AREA}" />
+          <label data-i18n="noslime.rangeOuter"></label>
+          <input id="ns-range-outer" type="number" min="${RANGE_OUTER_MIN}" max="${RANGE_OUTER_MAX}" value="${DEFAULT_RANGE_OUTER}" />
+        </div>
+        <div class="row">
+          <label class="check-row"><input id="ns-range-exclude24" type="checkbox" checked /><span data-i18n="noslime.rangeExclude24"></span></label>
+        </div>
+        <div class="grid">
           <label data-i18n="noslime.biomeY"></label>
           <input id="ns-biome-y" type="number" min="-64" max="319" value="-63" />
         </div>
@@ -141,7 +166,9 @@ export class NoSlimePanel {
     this.maxZ = this.root.querySelector('#ns-maxz')!;
     this.square = this.root.querySelector('#ns-square')!;
     this.side = this.root.querySelector('#ns-side')!;
-    this.minArea = this.root.querySelector('#ns-min-area')!;
+    this.rangeSquare = this.root.querySelector('#ns-range-square')!;
+    this.rangeOuter = this.root.querySelector('#ns-range-outer')!;
+    this.rangeExclude24 = this.root.querySelector('#ns-range-exclude24')!;
     this.biomeY = this.root.querySelector('#ns-biome-y')!;
     this.avoidSummary = this.root.querySelector('#ns-avoid-summary')!;
     this.seedModeSelect = this.root.querySelector('#ns-seed-mode')!;
@@ -165,11 +192,25 @@ export class NoSlimePanel {
   bindResults(results: ResultsColumn): void {
     this.results = results;
     results.setNoSlimeBiomeYProvider(() => this.getBiomeY());
+    results.setNoSlimeRangeProvider(() => this.frozenRange);
   }
 
   /** Sample Y currently filled on the panel (used for map jumps). */
   getBiomeY(): number {
     return Math.max(-64, Math.min(319, Number(this.biomeY.value) || -63));
+  }
+
+  /** Current UI values for the no-slime region (not necessarily frozen). */
+  readRangeConfig(): NoSlimeRangeConfig {
+    const outer = Math.max(
+      RANGE_OUTER_MIN,
+      Math.min(RANGE_OUTER_MAX, Math.floor(Number(this.rangeOuter.value) || DEFAULT_RANGE_OUTER)),
+    );
+    return {
+      square: this.rangeSquare.checked,
+      outer,
+      exclude24: this.rangeExclude24.checked,
+    };
   }
 
   /** Use the same continentalness / temperature / none scheme as the map biome list. */
@@ -235,19 +276,31 @@ export class NoSlimePanel {
     this.render();
   }
 
-  private resetDefaultArea(): void {
-    this.square.checked = true;
-    this.side.value = String(DEFAULT_SIDE);
-    this.minArea.value = String(DEFAULT_MIN_AREA);
-    this.applySquare();
-    this.render();
+  /** Write no-slime region controls without touching AFK search rectangle. */
+  private applyRangeConfig(range: NoSlimeRangeConfig): void {
+    this.rangeSquare.checked = range.square;
+    this.rangeOuter.value = String(range.outer);
+    this.rangeExclude24.checked = range.exclude24;
   }
 
+  /** Reset only the AFK search rectangle — keep slime-region outer/square/hole. */
+  private resetDefaultArea(): void {
+    const range = this.readRangeConfig();
+    this.square.checked = true;
+    this.side.value = String(DEFAULT_SIDE);
+    this.applySquare();
+    this.render();
+    this.applyRangeConfig(range);
+  }
+
+  /** Expand only the AFK search rectangle to world border — keep slime region. */
   private resetFullMap(): void {
+    const range = this.readRangeConfig();
     this.square.checked = true;
     this.side.value = String(WORLD_SIDE);
     this.applySquare();
     this.render();
+    this.applyRangeConfig(range);
   }
 
   private applySquare(): void {
@@ -533,6 +586,15 @@ export class NoSlimePanel {
       return;
     }
 
+    const range = this.readRangeConfig();
+    this.rangeOuter.value = String(range.outer);
+    if (range.exclude24 && range.outer <= RANGE_INNER) {
+      showNotice(t('noslime.rangeOuterTooSmall'));
+      return;
+    }
+    this.frozenRange = { ...range };
+    this.results?.setNoSlimeRangeConfig(this.frozenRange);
+
     // Clear previous hits immediately so the list doesn't keep stale cards
     // while the host starts (and before the first poll can re-publish them).
     this.results?.clearNoSlime(this.searchVersion, this.seedMode === 'list');
@@ -540,13 +602,16 @@ export class NoSlimePanel {
       await call('noslimeStart', {
         mc,
         threads: Math.max(1, Math.min(256, Number(this.threads.value) || 1)),
-        minArea: Math.max(0, Math.min(RING_TOTAL, Number(this.minArea.value) || 0)),
+        minArea: 0,
         biomeY: Math.max(-64, Math.min(319, Number(this.biomeY.value) || -63)),
         maxResults: MAX_RESULTS,
         minX,
         maxX,
         minZ,
         maxZ,
+        outer: range.outer,
+        outerSquare: range.square,
+        excludeInner: range.exclude24,
         avoidIds: [...this.avoidIds],
         seeds: this.seedMode === 'list' ? this.seedText : this.seed,
       });

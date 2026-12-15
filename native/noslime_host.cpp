@@ -16,13 +16,36 @@ constexpr int kWorldMin = -30000000;
 constexpr int kWorldMax = 30000000;
 constexpr int64_t kMaxSpan = 60000001;
 constexpr int kMaxThreads = 256;
+/** Per-seed engine / request.maxResults upper bound. */
 constexpr int kMaxResults = 1000;
+/** Multi-seed global keep: sort by area desc, keep top N. */
+constexpr int kGlobalTop = 100;
 
 std::mutex gMu;
 std::thread gThread;
 NoSlimeStatus gStatus;
 std::atomic<bool> gPause{false};
 std::atomic<bool> gStop{false};
+
+int64_t originDist2(int32_t x, int32_t z)
+{
+    return static_cast<int64_t>(x) * static_cast<int64_t>(x) +
+           static_cast<int64_t>(z) * static_cast<int64_t>(z);
+}
+
+void trimGlobalTop(std::vector<NoSlimeHit> &hits)
+{
+    std::stable_sort(hits.begin(), hits.end(), [](const NoSlimeHit &a, const NoSlimeHit &b) {
+        if (a.area != b.area) return a.area > b.area;
+        const int64_t da = originDist2(a.x, a.z);
+        const int64_t db = originDist2(b.x, b.z);
+        if (da != db) return da < db;
+        if (a.seed != b.seed) return a.seed < b.seed;
+        if (a.x != b.x) return a.x < b.x;
+        return a.z < b.z;
+    });
+    if (hits.size() > static_cast<size_t>(kGlobalTop)) hits.resize(static_cast<size_t>(kGlobalTop));
+}
 
 void publishProgress(const std::vector<NoSlimeHit> &hits)
 {
@@ -79,6 +102,9 @@ void job(NoSlimeRequest request)
             params.min_area = request.minArea;
             params.candidate_limit = request.candidateLimit;
             params.mc = request.mc;
+            params.outer = request.outer;
+            params.outer_square = request.outerSquare;
+            params.exclude_inner = request.excludeInner;
             params.avoid_ids = avoidIds.empty() ? nullptr : avoidIds.data();
             params.avoid_count = static_cast<int32_t>(avoidIds.size());
 
@@ -135,6 +161,7 @@ void job(NoSlimeRequest request)
                         }
                     }
                 }
+                trimGlobalTop(live);
                 publishProgress(live);
 
                 if (done) break;
@@ -166,7 +193,7 @@ void job(NoSlimeRequest request)
                 item.avoidY = hit.avoid_y;
                 all.push_back(item);
             }
-            if (all.size() > static_cast<size_t>(kMaxResults)) all.resize(kMaxResults);
+            trimGlobalTop(all);
         }
     } catch (const std::bad_alloc &) {
         error = "out-of-memory";
@@ -175,6 +202,7 @@ void job(NoSlimeRequest request)
     }
 
     if (gStop.load()) all.clear();
+    else trimGlobalTop(all);
     {
         std::lock_guard<std::mutex> lock(gMu);
         gStatus.hits = all;

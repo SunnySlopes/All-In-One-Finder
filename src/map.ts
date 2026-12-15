@@ -52,17 +52,32 @@ interface JumpOptions {
   /** 打开这些结构图标（例如女巫小屋结果跳转时的 swamp_hut）。 */
   features?: string[];
   spawnCircles?: boolean;
-  /** 刷怪环半径；缺省 [24,128]。 */
+  /** 刷怪环外圈形状；缺省 circle。square 时用 spawnOuter 半边长画方框。 */
+  spawnShape?: 'circle' | 'square';
+  /** 刷怪环半径；缺省 [24,128]。方形外圈时可作为内圆半径（例如排除 24）。 */
   spawnRadii?: number[];
+  /** 方形外圈半边长（Chebyshev）；仅 spawnShape==='square' 时使用。 */
+  spawnOuter?: number;
   /** 在刷怪环旁显示的标注（例如“半径 64”）。 */
   spawnLabel?: string;
   /** 多中心挂机圈（双假人）；优先于 spawnCircles。 */
-  spawnCenters?: { x: number; z: number; radii?: number[] }[];
+  spawnCenters?: { x: number; z: number; radii?: number[]; shape?: 'circle' | 'square'; outer?: number }[];
   /** 只点出前两个挂机圈的中心连线中点，不画连线。 */
   spawnMidpoint?: boolean;
   /** 结果区域覆盖层；缺省会清掉上一块。 */
   areaOverlay?: MapAreaOverlay | null;
 }
+
+type SpawnOverlay = {
+  x: number;
+  z: number;
+  shape?: 'circle' | 'square';
+  /** circle 外圈/内圈半径；square 时仅画圆形内半径（如 24）。 */
+  radii?: number[];
+  /** square 外圈半边长。 */
+  outer?: number;
+  label?: string;
+};
 
 const COLORS: Record<string, string> = {
   desert_pyramid: '#d8b15a',
@@ -725,7 +740,7 @@ export class MapView {
   private slimeOrigin = { cx: 0, cz: 0 };
   private slimeSpan = { w: 0, h: 0 };
   private slimeFlight = false;
-  private spawnOverlays: { x: number; z: number; radii?: number[]; label?: string }[] = [];
+  private spawnOverlays: SpawnOverlay[] = [];
   private spawnMidpoint = false;
   private areaOverlay: MapAreaOverlay | null = null;
   private trialTypeId = -1;
@@ -1114,9 +1129,24 @@ export class MapView {
     this.schedule(worldChanged);
     if (this.dimension.value !== previous.dim) this.onDimensionChange(this.getDim());
     this.spawnOverlays =
-      options.spawnCenters ??
+      options.spawnCenters?.map((center) => ({
+        x: center.x,
+        z: center.z,
+        shape: center.shape ?? 'circle',
+        radii: center.radii,
+        outer: center.outer,
+      })) ??
       (options.spawnCircles
-        ? [{ x: options.x, z: options.z, radii: options.spawnRadii, label: options.spawnLabel }]
+        ? [
+            {
+              x: options.x,
+              z: options.z,
+              shape: options.spawnShape ?? 'circle',
+              radii: options.spawnRadii,
+              outer: options.spawnOuter,
+              label: options.spawnLabel,
+            },
+          ]
         : []);
     this.spawnMidpoint = !!options.spawnMidpoint && this.spawnOverlays.length >= 2;
     this.areaOverlay = options.areaOverlay ?? null;
@@ -1374,8 +1404,15 @@ export class MapView {
         return `<option value="${dim}" data-key="${key}"></option>`;
       })
       .join('');
+    /** 种子/版本/维度/大型生物群系变了：世界语义变了，清掉刷怪圈等临时叠加。 */
     const worldChanged = () => {
       this.clearSpawnCircles();
+      this.persistSession();
+      this.schedule(true);
+      this.queueFeatures();
+    };
+    /** 仅改采样/展示高度：重画地形，但保留刷怪圈、范围框等已有叠加内容。 */
+    const yChanged = () => {
       this.persistSession();
       this.schedule(true);
       this.queueFeatures();
@@ -1391,7 +1428,7 @@ export class MapView {
       this.syncLayerControls();
       this.onDimensionChange(this.getDim());
     });
-    this.y.addEventListener('change', worldChanged);
+    this.y.addEventListener('change', yChanged);
     // Mouse wheel over the Y box: ±1 (Shift: ±10). Works for OW / Nether / End.
     this.y.addEventListener(
       'wheel',
@@ -2996,17 +3033,41 @@ export class MapView {
     ctx.fillStyle = 'rgba(110, 220, 120, 0.85)';
     for (const overlay of this.spawnOverlays) {
       const center = this.worldToScreen(overlay.x, overlay.z);
-      for (const radius of overlay.radii ?? [24, 128]) {
-        const px = radius * this.pixelsPerBlock;
-        ctx.beginPath();
-        ctx.arc(center.x, center.y, px, 0, Math.PI * 2);
-        ctx.stroke();
+      const shape = overlay.shape ?? 'circle';
+      if (shape === 'square') {
+        const half = Math.max(1, Math.floor(overlay.outer ?? overlay.radii?.[0] ?? 128));
+        this.drawWorldRect(
+          ctx,
+          overlay.x - half,
+          overlay.z - half,
+          overlay.x + half,
+          overlay.z + half,
+          'rgba(110, 220, 120, 0.95)',
+        );
+        ctx.strokeStyle = 'rgba(110, 220, 120, 0.95)';
+        ctx.lineWidth = 2;
+        for (const radius of overlay.radii ?? []) {
+          const px = radius * this.pixelsPerBlock;
+          ctx.beginPath();
+          ctx.arc(center.x, center.y, px, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      } else {
+        for (const radius of overlay.radii ?? [24, 128]) {
+          const px = radius * this.pixelsPerBlock;
+          ctx.beginPath();
+          ctx.arc(center.x, center.y, px, 0, Math.PI * 2);
+          ctx.stroke();
+        }
       }
       ctx.beginPath();
       ctx.arc(center.x, center.y, 3, 0, Math.PI * 2);
       ctx.fill();
       if (overlay.label) {
-        const radius = overlay.radii?.[0] ?? 128;
+        const radius =
+          shape === 'square'
+            ? Math.max(1, Math.floor(overlay.outer ?? 128))
+            : (overlay.radii?.[0] ?? 128);
         const px = radius * this.pixelsPerBlock;
         ctx.font = '12px "Segoe UI", "Microsoft YaHei", sans-serif';
         const width = ctx.measureText(overlay.label).width;

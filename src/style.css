@@ -1375,6 +1375,11 @@ label.feature {
   user-select: none;
   margin: 0;
 }
+/* Author `display: inline-flex` beats the UA `[hidden]` rule (e.g. liquid-surface under terrain). */
+.check-row[hidden],
+label.feature[hidden] {
+  display: none;
+}
 /* 精确复核的条数输入框：仅在勾选时可用 */
 .exact-top {
   width: 62px;
