@@ -54,7 +54,8 @@ const CLAMP_HALF = 24;
 /** 预设：空置域农场（按模式）/ 地表农场（yMin, yMax, 挂机Y）。挂机Y默认值 = yMin+23 = -39。 */
 const PRESET_EMPTY_RIVER = { yMin: -62, yMax: -50, playerY: -39 } as const;
 const PRESET_EMPTY_CAVE = { yMin: -62, yMax: -53, playerY: -39 } as const;
-const PRESET_SURFACE = { yMin: 64, yMax: 191, playerY: 191 } as const;
+/** 地表河流：挂机Y±24 内共 24 层，避免开搜后被「高度超过24」软提示拦住。 */
+const PRESET_SURFACE = { yMin: 168, yMax: 191, playerY: 191 } as const;
 /** 溶洞 y≥58 不刷溺尸；上界自动压到此值。 */
 const DROWNED_CAVE_Y_CAP = 57;
 

@@ -32,9 +32,8 @@ struct RiverHit {
     int layers = 1;
     /* 等效总分（格/层）：(4880*riverVolume + caveWeight*caveVolume) / (4880*layers)。 */
     int score = 0;
-    /* 是否统计溶洞：只看搜索条件（采样最低 Y < 58 且挂机Y < 82），与该点实际有无溶洞无关。
-     * 为 true 时 cave/rawCave 是统计值（可能为 0）；为 false 时保持 0。
-     * 引擎侧另有 Y≥58 滴水石洞穴剔除；前端四个面积项始终输出。 */
+    /* 是否展示「纯溶洞面积」：采样最低 Y ≤ 57 且挂机 Y ≤ 80。
+     * false 时前端隐藏纯溶洞面积，但仍显示等效溶洞面积（河流×折算系数）。 */
     bool hasCave = false;
 };
 

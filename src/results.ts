@@ -2080,8 +2080,8 @@ function witchCard(hit: WitchHit, index: number): string {
  * 分数行与第一行保持同口径：纯河流模式用引擎 score（等效河流口径），
  * 溶洞模式用等效溶洞面积（引擎 score 恒为等效河流口径，直接用会偏大）。
  *
- * 四项**始终输出**（面积可能是 0）。是否统计溶洞只看搜索条件：采样最低 Y < 58
- * 且挂机Y < 82；不满足时溶洞面积为 0，照样显示。引擎侧 Y≥58 的滴水石洞穴也不计入体积。
+ * 等效面积与河流面积始终输出。纯溶洞面积仅在 hasCave 时输出：
+ * 宿主约定最低 Y ≤ 57 且挂机 Y ≤ 80；否则隐藏纯溶洞，仍保留等效溶洞面积。
  */
 function riverCard(hit: RiverHit, index: number, fullArea: number, pureRiver: boolean, conversion: number): string {
   const denom = fullArea > 0 ? fullArea : RIVER_FULL_RING;
@@ -2105,6 +2105,10 @@ function riverCard(hit: RiverHit, index: number, fullArea: number, pureRiver: bo
   const scoreValue = pureRiver ? hit.score : eqCave;
   const scoreDenom = denom;
   const pct = ((scoreValue / (scoreDenom > 0 ? scoreDenom : RIVER_FULL_RING)) * 100).toFixed(2);
+  const showRawCave = hit.hasCave !== false;
+  const rawCaveLine = showRawCave
+    ? `<span>${escapeText(t('river.caveRawArea'))} ${rawCave}</span>`
+    : '';
   return `<article class="result-card result-river" data-index="${index}">
     <div class="result-seed">${escapeText(hit.seed)}</div>
     <div class="result-coords">
@@ -2116,7 +2120,7 @@ function riverCard(hit: RiverHit, index: number, fullArea: number, pureRiver: bo
       <span>${escapeText(firstLabel)} ${firstValue}</span>
       <span>${escapeText(secondLabel)} ${secondValue}</span>
       <span>${escapeText(t('river.riverRawArea'))} ${rawRiver}</span>
-      <span>${escapeText(t('river.caveRawArea'))} ${rawCave}</span>
+      ${rawCaveLine}
     </div>
   </article>`;
 }

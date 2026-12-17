@@ -498,9 +498,8 @@ export interface RiverHit {
   /** 实际统计层数（挂机Y±24 裁剪后）。 */
   layers: number;
   score: number;
-  /** 是否统计溶洞：只看搜索条件（采样最低 Y < 60 且挂机Y < 85），与该点实际有无溶洞无关。
-   * 为 true 时 cave/rawCave 是统计值（可能为 0）；为 false 时保持 0。
-   * 前端四个面积项始终输出。 */
+  /** 是否展示纯溶洞面积：最低 Y ≤ 57 且挂机 Y ≤ 80。
+   * false 时结果卡隐藏纯溶洞面积，仍保留等效溶洞面积。 */
   hasCave: boolean;
   /** 本次搜索的折算系数（默认 4880/7011），供结果卡统一口径使用。 */
   caveConversion?: number;
