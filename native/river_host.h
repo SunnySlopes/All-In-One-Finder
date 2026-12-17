@@ -32,9 +32,9 @@ struct RiverHit {
     int layers = 1;
     /* 等效总分（格/层）：(4880*riverVolume + caveWeight*caveVolume) / (4880*layers)。 */
     int score = 0;
-    /* 是否统计溶洞：只看搜索条件（采样最低 Y < 60 且挂机Y < 85），与该点实际有无溶洞无关。
+    /* 是否统计溶洞：只看搜索条件（采样最低 Y < 58 且挂机Y < 82），与该点实际有无溶洞无关。
      * 为 true 时 cave/rawCave 是统计值（可能为 0）；为 false 时保持 0。
-     * 前端四个面积项始终输出。 */
+     * 引擎侧另有 Y≥58 滴水石洞穴剔除；前端四个面积项始终输出。 */
     bool hasCave = false;
 };
 
@@ -92,7 +92,7 @@ struct RiverRequest {
     /* ---- Y 窗口 ---- 前端已按挂机Y±24 裁剪后再传。 */
     int yMin = -63;
     int yMax = -51;
-    int y = -40; /* 挂机 Y（playerY） */
+    int y = -39; /* 挂机 Y（playerY）；默认 = 空置域 yMin(-62)+23 */
 
     /* true = 河流模式（不统计溶洞），false = 溶洞模式。 */
     bool pureRiver = false;

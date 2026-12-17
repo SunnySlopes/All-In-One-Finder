@@ -43,10 +43,11 @@ constexpr int kMinAreaFloor = 24820;
 /* 纯河流单层满环上限，用于判定 >100%。 */
 constexpr int kPureRiverCap = riverfinder_native::kPureRiverLayerCap;
 /* 结果卡展示溶洞两项的条件：采样最低 Y < 该值。
- * 采样窗口整体都在 60 以上时溶洞没有刷怪价值，没必要展示两项恒为 0 的溶洞量。 */
-constexpr int kCaveDisplayYMinMax = 60;
-/* 统计溶洞的第二个条件：挂机Y < 该值。 */
-constexpr int kCaveDisplayPlayerYMax = 85;
+ * 滴水石洞穴溺尸仅 Y < 58 可刷；窗口整体都在 58 及以上时溶洞体积恒为 0。 */
+constexpr int kCaveDisplayYMinMax = riverfinder_native::kCaveDrownedYExclusive;
+/* 统计溶洞的第二个条件：挂机Y < 该值（playerY-24 < 58 ⇒ playerY < 82）。 */
+constexpr int kCaveDisplayPlayerYMax =
+    riverfinder_native::kCaveDrownedYExclusive + 24;
 /* 1.18+ 世界高度范围，用于把挂机Y ±24 的平台窗口夹进合法区间。 */
 constexpr int kMinecraftMinY = -64;
 constexpr int kMinecraftMaxY = 320;
@@ -89,26 +90,38 @@ void publish(std::vector<RiverHit> hits, int fullArea, std::vector<RiverWarning>
     gStatus.paused = gPause.load();
 }
 
-/* 引擎 warning 文本 → 稳定 code。引擎文案是中文，只做子串匹配。 */
+/* 引擎 warning 文本 → 稳定 code。引擎文案是中文，只做子串匹配。
+ * 注意：不要用笼统的「超过24」——纯河流的「挂机Y距Y=-63超过24格」也会命中，
+ * 会被前端错弹成「高度范围超过24格，是否继续？」。 */
 int warningCode(const std::string &text)
 {
-    if (text.find("超过24") != std::string::npos) return kRiverWarnSpanGt24;
-    if (text.find("-58") != std::string::npos) return kRiverWarnYMinGtNeg58;
+    if (text.find("高度范围超过24") != std::string::npos) return kRiverWarnSpanGt24;
+    if (text.find("最低高度高于-58") != std::string::npos) return kRiverWarnYMinGtNeg58;
     if (text.find("49640") != std::string::npos) return kRiverWarnAreaOver100;
     return kRiverWarnNone;
 }
 
-/* 版本 label 反查：遍历上游 versions()，用 versionInfo() 拿到 cubiomes MC_*。 */
+/* 版本 label 反查：遍历上游 versions()，用 versionInfo() 拿到 cubiomes MC_*。
+ * 前端可能下发更新的 MC_*（如共享 cubiomes 的 MC_26_4=36），而 river 引擎头文件
+ * 仍停在 MC_26_3=35，精确匹配会落空。此时回落到「cubiomesMc ≤ 请求值」的最高 label，
+ * 避免 cfg.version 为空触发「无法解析游戏版本:」。 */
 std::string labelForMc(int mc)
 {
+    std::string best;
+    int bestMc = -1;
     for (const std::string &label : riverfinder_native::versions()) {
         try {
-            if (riverfinder_native::versionInfo(label).cubiomesMc == mc) return label;
+            const int labelMc = riverfinder_native::versionInfo(label).cubiomesMc;
+            if (labelMc == mc) return label;
+            if (labelMc <= mc && labelMc >= bestMc) {
+                bestMc = labelMc;
+                best = label;
+            }
         } catch (const std::exception &) {
             /* 上游列表里个别 label 若解析失败，跳过即可。 */
         }
     }
-    return std::string();
+    return best;
 }
 
 /* 挂机Y ±24 裁剪（与前端 F9 同口径，防止绕过前端）。 */
@@ -253,27 +266,24 @@ void job(RiverRequest request)
             /* 河流模式的溶洞补充统计（仅用于结果卡展示）：
              *
              * 纯河流模式下上游把 yMin..yMax 归一成 Y=-63 单层，caveVolume 恒为 0，
-             * 结果卡上的「溶洞面积 / 等效溶洞面积」就永远是 0。这里在采样最低 Y 低于 60
+             * 结果卡上的「溶洞面积 / 等效溶洞面积」就永远是 0。这里在采样最低 Y 低于 58
              * 时，用同一份种子，在挂机Y ±24 的平台层上只对**主结果的 Top-K 点**
              * 做单点打分（riverfinder_native::scorePoint），不重跑整轮搜索。
              *
              * 不改动主搜索的结果与排序：单纯回填 cave / rawCave，失败则保持 0。
              * 注意：这段只做展示，任何异常都必须吞掉，绝不能把整个搜索变成"0 结果"。 */
             const int requestedYMinRaw = std::min(request.yMin, request.yMax);
-            /* 与上面 hasCave 同一套条件：采样最低 Y < 60 且挂机Y < 85 才补溶洞统计。 */
+            /* 与 hasCave 同一套条件：采样最低 Y < 58 且挂机Y < 82 才补溶洞统计。 */
             const bool wantCaveDisplay = requestedYMinRaw < kCaveDisplayYMinMax
                 && cfg.playerY < kCaveDisplayPlayerYMax;
-            /* 溶洞统计窗口：**必须和主搜索完全一致**（主搜索按挂机Y ±24 裁剪后的 lo..hi）。
-             *
-             * 之前这里用挂机Y ±24（-64..-16，49 层）去统计溶洞，而主搜索只统计 -63..-51（13 层），
-             * 两者口径不同：同一片纯河流区域会在补充窗口里数进完全不相干的高层溶洞，
-             * 表现为"纯河流处却带出巨大的溶洞面积"。改用主搜索窗口后口径统一：
-             *   溶洞体积 = 主搜索那 13 层的溶洞格数之和，与河流体积同口径。 */
+            /* 溶洞统计窗口：与主搜索挂机Y±24 裁剪后的 lo..hi 对齐，再把上沿夹到 57
+             * （Y≥58 的滴水石洞穴不刷溺尸，引擎侧也不会计入 caveVolume）。 */
             const int caveLo = (hi >= lo) ? lo : hi;
-            const int caveHi = (hi >= lo) ? hi : lo;
+            const int caveHi = std::min((hi >= lo) ? hi : lo,
+                                        riverfinder_native::kCaveDrownedYExclusive - 1);
             riverfinder_native::Config caveCfg;
             bool caveCfgReady = false;
-            if (request.pureRiver && wantCaveDisplay) {
+            if (request.pureRiver && wantCaveDisplay && caveLo <= caveHi) {
                 try {
                     caveCfg.version = cfg.version;
                     caveCfg.seed = cfg.seed;
@@ -377,14 +387,14 @@ void job(RiverRequest request)
                     if (gStop.load()) break;
                 }
                 /* 是否统计溶洞——只看**搜索条件**，与这个点实际有没有溶洞无关：
-                 *  - 采样最低 Y < 60；
-                 *  - 挂机Y < 85。
+                 *  - 采样最低 Y < 58；
+                 *  - 挂机Y < 82。
                  * 满足就统计（面积可能是 0，前端照样输出四项）；不满足则不补统计，
                  * 溶洞面积保持 0，前端仍然显示这一项。
                  *
                  * 注：这里用前端下发的原始 yMin（request.yMin），不是裁剪后的 cfg.yMin——
-                 * 挂机Y ±24 裁剪会把窗口抬到 -40 附近，按 cfg.yMin 判断会把默认空置域农场
-                 * （-63..-51 + 挂机Y -40）误判成"不统计溶洞"。 */
+                 * 挂机Y ±24 裁剪会把窗口抬到 -39 附近，按 cfg.yMin 判断会把默认空置域农场
+                 * （-62..-50 + 挂机Y -39）误判成"不统计溶洞"。 */
                 const int requestedYMin = std::min(request.yMin, request.yMax);
                 item.hasCave = requestedYMin < kCaveDisplayYMinMax
                     && cfg.playerY < kCaveDisplayPlayerYMax;
@@ -439,6 +449,7 @@ void job(RiverRequest request)
 std::string riverStart(const RiverRequest &request)
 {
     if (request.mc < MC_1_18 || request.mc > MC_NEWEST) return "unsupported-version";
+    if (labelForMc(request.mc).empty()) return "unsupported-version";
     if (request.seeds.empty()) return "no-seeds";
     if (request.maxX < request.minX || request.maxZ < request.minZ) return "bad-bounds";
     if (request.minX < -30000000 || request.maxX > 30000000 ||

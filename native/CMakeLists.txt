@@ -334,7 +334,10 @@ set_target_properties(river_native_objs PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(river_native_objs PRIVATE
   "${RN}"
   "${RN}/src"
+  # river 自带 third_party/cubiomes 头必须优先：search.cpp 依赖其独有声明
+  #（sampleClimateNoise / mapVoronoiVolume 等）；共享 cubiomes 只提供实现与 MC_*。
   "${RN}/third_party"
+  "${CMAKE_SOURCE_DIR}/../tools"
   "${CUBI}"
 )
 # 逐位一致：必须 -ffp-contract=off，且刻意的 -fno-lto（与 lysh_core 同一理由：

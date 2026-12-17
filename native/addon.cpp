@@ -706,7 +706,7 @@ Napi::Value SearchStart(const Napi::CallbackInfo &info)
     };
     request.yMin = intArg("yMin", -63);
     request.yMax = intArg("yMax", -51);
-    request.afkY = intArg("afkY", -40);
+    request.afkY = intArg("afkY", -39);
     if (page == "lowy-list") request.seeds = readSeeds(info.Env(), args.Get("seeds"));
     else request.seeds.push_back(readSeed(args.Get("seed"), false));
     std::string error = lowyStart(request);

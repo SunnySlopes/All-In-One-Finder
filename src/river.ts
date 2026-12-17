@@ -51,9 +51,12 @@ const CAVE_DEFAULT_AREA = Math.round(DEFAULT_AREA * (4880 / 7011));
 const SHELL_RADIUS = 128;
 /** 计算范围只取挂机Y ±24。 */
 const CLAMP_HALF = 24;
-/** 预设：空置域农场 / 地表农场（yMin, yMax, 挂机Y）。挂机Y默认值 = -40。 */
-const PRESET_EMPTY = { yMin: -63, yMax: -51, playerY: -40 } as const;
+/** 预设：空置域农场（按模式）/ 地表农场（yMin, yMax, 挂机Y）。挂机Y默认值 = yMin+23 = -39。 */
+const PRESET_EMPTY_RIVER = { yMin: -62, yMax: -50, playerY: -39 } as const;
+const PRESET_EMPTY_CAVE = { yMin: -62, yMax: -53, playerY: -39 } as const;
 const PRESET_SURFACE = { yMin: 64, yMax: 191, playerY: 191 } as const;
+/** 溶洞 y≥58 不刷溺尸；上界自动压到此值。 */
+const DROWNED_CAVE_Y_CAP = 57;
 
 /** 默认搜索范围照抄上游：单种子 131072，种子列表 8192。 */
 const DEFAULT_SINGLE_SIDE = 131072;
@@ -220,11 +223,11 @@ export class RiverPanel {
           <label data-i18n="river.conversion"></label>
           <input id="rv-conversion" type="text" value="${DEFAULT_CONVERSION}" />
           <label data-i18n="river.yMax"></label>
-          <input id="rv-ymax" type="number" min="-64" max="320" step="1" value="${PRESET_EMPTY.yMax}" />
+          <input id="rv-ymax" type="number" min="-64" max="320" step="1" value="${PRESET_EMPTY_RIVER.yMax}" />
           <label data-i18n="river.yMin"></label>
-          <input id="rv-ymin" type="number" min="-64" max="320" step="1" value="${PRESET_EMPTY.yMin}" />
+          <input id="rv-ymin" type="number" min="-64" max="320" step="1" value="${PRESET_EMPTY_RIVER.yMin}" />
           <label data-i18n="river.playerY"></label>
-          <input id="rv-y" type="number" min="-64" max="320" step="1" value="${PRESET_EMPTY.playerY}" />
+          <input id="rv-y" type="number" min="-64" max="320" step="1" value="${PRESET_EMPTY_RIVER.playerY}" />
         </div>
         <div class="row">
           <button id="rv-preset-empty" type="button" class="btn ghost sm" data-i18n="river.presetEmpty"></button>
@@ -266,8 +269,20 @@ export class RiverPanel {
     }
     this.root.querySelector('#rv-reset')!.addEventListener('click', () => this.resetDefaultArea());
     this.root.querySelector('#rv-border')!.addEventListener('click', () => this.resetWorldBorder());
-    this.root.querySelector('#rv-preset-empty')!.addEventListener('click', () => this.applyPreset(PRESET_EMPTY));
-    this.root.querySelector('#rv-preset-surface')!.addEventListener('click', () => this.applyPreset(PRESET_SURFACE));
+    this.root.querySelector('#rv-preset-empty')!.addEventListener('click', () => {
+      // 空置域按当前模式重置高度；不改动模式选择框。
+      const empty = this.modeSelect.value === 'cave' ? PRESET_EMPTY_CAVE : PRESET_EMPTY_RIVER;
+      this.applyPreset(empty);
+    });
+    this.root.querySelector('#rv-preset-surface')!.addEventListener('click', () => {
+      this.applyPreset(PRESET_SURFACE);
+      // 地表农场属于河流模式；若当前是溶洞模式则一并切回。
+      if (this.modeSelect.value !== 'river') {
+        this.modeSelect.value = 'river';
+        this.applyMode();
+      }
+    });
+    /* 高度钳制与弹框只在 start() 开搜时做，改 Y / 切模式不打断输入。 */
     this.modeSelect.addEventListener('change', () => this.applyMode());
     this.versionSelect.addEventListener('change', () => {
       this.uiVersion = this.versionSelect.value === 'pre' ? 'pre' : 'sulfur';
@@ -635,6 +650,34 @@ export class RiverPanel {
       return;
     }
 
+    // 溶洞模式：y≥58 不刷溺尸 → 硬拒绝（与溶洞页 bad-y-range 同口径，不可「继续」）。
+    // 纯河流模式仍允许地表农场（如 64..191）。
+    this.shownWarnings.clear();
+    if (this.modeSelect.value === 'cave') {
+      if (rawYMin < -63 || rawYMax > DROWNED_CAVE_Y_CAP) {
+        await ask(t('river.badCaveYRange'), [{ id: 'dismiss', key: 'common.dialog.close' }]);
+        return;
+      }
+      const ySpan = rawYMax - rawYMin + 1;
+      if (ySpan > 24) {
+        const choice = await ask(t('river.warnSpanGt24'), [
+          { id: 'yes', key: 'common.dialog.yes' },
+          { id: 'no', key: 'common.dialog.no' },
+        ]);
+        if (choice !== 'yes') return;
+        this.shownWarnings.add(RIVER_WARN_SPAN_GT_24);
+      }
+      // 仍在 ≤57 内，但最低层高于 -58：低Y农场前提软提示（可选继续）。
+      if (rawYMin > -58) {
+        const choice = await ask(t('river.warnYMinGtNeg58'), [
+          { id: 'yes', key: 'common.dialog.yes' },
+          { id: 'no', key: 'common.dialog.no' },
+        ]);
+        if (choice !== 'yes') return;
+        this.shownWarnings.add(RIVER_WARN_YMIN_GT_NEG58);
+      }
+    }
+
     // F9 裁剪：实际计算只取挂机Y ±24。
     const lo = Math.max(rawYMin, y - CLAMP_HALF);
     const hi = Math.min(rawYMax, y + CLAMP_HALF);
@@ -840,8 +883,11 @@ export class RiverPanel {
             ? status.caveConversion
             : this.lastConversion,
         );
-        // 引擎 validate() 的提示（高度超 24 格等）逐条弹窗，选「否」即停止本次搜索。
-        if (status.warnings?.length) await this.showWarnings(status.warnings);
+        // 引擎「是否继续」类提示：溶洞模式已在 start() 开搜前确认。
+        // 停止中 / 已结束时不再弹（否则点停止会误弹出高度超 24 等对话框）。
+        if (status.warnings?.length && !this.stopping && !status.done) {
+          await this.showWarnings(status.warnings);
+        }
         // 收尾条件：引擎报 done；或已请求停止且引擎报 !running。
         // 后者是安全网——宿主正常路径下 running/done 同时翻转，但若真出现
         // running=false 而 done 未置位的形态，也必须在退出轮询前解除 UI。
@@ -897,7 +943,12 @@ export class RiverPanel {
 
   /** 逐条展示引擎 warning；任一条选「否」即停止当前搜索。 */
   private async showWarnings(warnings: RiverWarning[]): Promise<void> {
-    const fresh = warnings.filter((w) => !this.shownWarnings.has(w.code));
+    if (this.stopping) return;
+    // 高度超 24 / 最低高于 -58：溶洞模式已在开搜前确认，轮询里不再二次弹。
+    const preAsked = new Set([RIVER_WARN_SPAN_GT_24, RIVER_WARN_YMIN_GT_NEG58]);
+    const fresh = warnings.filter(
+      (w) => !this.shownWarnings.has(w.code) && !preAsked.has(w.code) && w.code !== 0,
+    );
     if (!fresh.length) return;
     for (const w of fresh) this.shownWarnings.add(w.code);
     const choice = await ask(fresh.map((w) => warningText(w)).join('\n'), [

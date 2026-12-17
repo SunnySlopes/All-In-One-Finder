@@ -324,7 +324,7 @@ export class ResultsColumn {
 
   private lowyGeometry(tab: SearcherId | null): LowyGeometry {
     const saved = tab ? this.lowyGeom[tab] : undefined;
-    return saved ?? { afkY: -40, fullArea: FULL_RING_AREA };
+    return saved ?? { afkY: -39, fullArea: FULL_RING_AREA };
   }
 
   /**
@@ -1879,7 +1879,7 @@ export class ResultsColumn {
       return;
     }
     const showDetail = this.sourceTab !== 'LowYPitDripstoneCave';
-    const model = (this.sourceTab && this.lowyModels[this.sourceTab]) || 'drowned-weighted-shell-b/13/afk-40';
+    const model = (this.sourceTab && this.lowyModels[this.sourceTab]) || 'drowned-weighted-shell-b/13/afk-39';
     const tpY = this.lowyGeometry(this.sourceTab).afkY;
     this.saveGrouped(
       this.hits,
@@ -2080,8 +2080,8 @@ function witchCard(hit: WitchHit, index: number): string {
  * 分数行与第一行保持同口径：纯河流模式用引擎 score（等效河流口径），
  * 溶洞模式用等效溶洞面积（引擎 score 恒为等效河流口径，直接用会偏大）。
  *
- * 四项**始终输出**（面积可能是 0）。是否统计溶洞只看搜索条件：采样最低 Y < 60
- * 且挂机Y < 85；不满足时溶洞面积为 0，照样显示。
+ * 四项**始终输出**（面积可能是 0）。是否统计溶洞只看搜索条件：采样最低 Y < 58
+ * 且挂机Y < 82；不满足时溶洞面积为 0，照样显示。引擎侧 Y≥58 的滴水石洞穴也不计入体积。
  */
 function riverCard(hit: RiverHit, index: number, fullArea: number, pureRiver: boolean, conversion: number): string {
   const denom = fullArea > 0 ? fullArea : RIVER_FULL_RING;
