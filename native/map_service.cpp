@@ -43,7 +43,8 @@ extern "C" {
 // headers). Assert them against cubiomes' enum here so a cubiomes update that
 // renumbers versions fails the build instead of silently mis-tiering.
 static_assert(MC_1_19_2 == 23 && MC_1_19_4 == 24 && MC_1_20_6 == 25 &&
-              MC_1_21_6 == 30 && MC_1_21_11 == 32 && MC_26_1 == 33,
+              MC_1_21_6 == 30 && MC_1_21_11 == 32 && MC_26_1 == 33 &&
+              MC_26_3 == 35 && MC_26_4 == 36,
               "cubiomes MC_* ids changed - update tools/loots/src/version.cpp");
 
 /** Shared with terrain_map.cpp — keep outside the anonymous namespace. */
