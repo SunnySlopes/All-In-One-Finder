@@ -1,10 +1,9 @@
 import { escapeText, showNotice } from './dialog';
-import { biomeLabel, onLocale, structureLabel, t } from './i18n';
+import { APP_VERSION, biomeLabel, onLocale, structureLabel, t } from './i18n';
 import {
   call,
   type Bounds3,
   type FeatureInfo,
-  type GeodeChunkInfo,
   type LootChest,
   type LootChestInfo,
   type McVersion,
@@ -12,33 +11,12 @@ import {
   type Placed,
   type StrongholdPortalInfo,
   type StructureBoundsData,
-  type SwampHutHeightInfo,
   type TrialChamberInfo,
   type TrialCreatorPot,
   type TrialFrame,
   type TrialSpawner,
 } from './native';
-import {
-  collectSharedSearchSeed,
-  liftSharedSeedFromSearchers,
-  packSharedSeedForSession,
-  packSharedSeedSync,
-  stripAllSearcherSeedFields,
-  type PanelSeedSnapshot,
-} from './search-seeds';
-import { APP_VERSION } from './i18n';
 import { serializeSession, type MapSessionData } from './session';
-import { versionTuple } from './version-tiers';
-
-export interface MapAreaOverlay {
-  kind: 'rect' | 'circle';
-  x: number;
-  z: number;
-  width?: number;
-  height?: number;
-  radius?: number;
-  color?: string;
-}
 
 interface JumpOptions {
   x: number;
@@ -49,35 +27,8 @@ interface JumpOptions {
   mcVersion?: string;
   largeBiomes?: boolean;
   slimeChunks?: boolean;
-  /** 打开这些结构图标（例如女巫小屋结果跳转时的 swamp_hut）。 */
   features?: string[];
-  spawnCircles?: boolean;
-  /** 刷怪环外圈形状；缺省 circle。square 时用 spawnOuter 半边长画方框。 */
-  spawnShape?: 'circle' | 'square';
-  /** 刷怪环半径；缺省 [24,128]。方形外圈时可作为内圆半径（例如排除 24）。 */
-  spawnRadii?: number[];
-  /** 方形外圈半边长（Chebyshev）；仅 spawnShape==='square' 时使用。 */
-  spawnOuter?: number;
-  /** 在刷怪环旁显示的标注（例如“半径 64”）。 */
-  spawnLabel?: string;
-  /** 多中心挂机圈（双假人）；优先于 spawnCircles。 */
-  spawnCenters?: { x: number; z: number; radii?: number[]; shape?: 'circle' | 'square'; outer?: number }[];
-  /** 只点出前两个挂机圈的中心连线中点，不画连线。 */
-  spawnMidpoint?: boolean;
-  /** 结果区域覆盖层；缺省会清掉上一块。 */
-  areaOverlay?: MapAreaOverlay | null;
 }
-
-type SpawnOverlay = {
-  x: number;
-  z: number;
-  shape?: 'circle' | 'square';
-  /** circle 外圈/内圈半径；square 时仅画圆形内半径（如 24）。 */
-  radii?: number[];
-  /** square 外圈半边长。 */
-  outer?: number;
-  label?: string;
-};
 
 const COLORS: Record<string, string> = {
   desert_pyramid: '#d8b15a',
@@ -110,9 +61,6 @@ const COLORS: Record<string, string> = {
   end_city: '#d7d2a4',
   end_gateway: '#7fd0c8',
 };
-
-/** Mob labels for dungeon-search overlay clicks (mirrors results.ts). */
-const DUNGEON_MOB = ['skeleton', 'zombie', 'spider', 'caveSpider'] as const;
 
 const TILE_CELLS = 128;
 /**
@@ -154,8 +102,6 @@ const PENDING_MARGIN_TILES = 1;
 const MIN_PENDING = 128;
 const MAX_PENDING = 512;
 const ICON_SIZE = 20;
-/** Temporary dungeon-search overlay markers (fixed screen px, smaller than structures). */
-const DUNGEON_ICON_SIZE = 12;
 /** Ocean monuments are 58x58 blocks and centered on the structure position. */
 const MONUMENT_SIZE = 58;
 /** Swamp huts use the same 7x9 / 9x7 footprint frame color for every visible hut. */
@@ -410,11 +356,6 @@ interface MapSession {
   showLiquidSurface?: boolean;
   features: string[];
   lootFilters?: { misc: boolean; template: boolean; disc: boolean; sherd: boolean };
-  searchers?: Record<string, unknown>;
-  /** 搜索种子公共字段（存档顶层一份；旧档可能缺省）。 */
-  seedMode?: 'single' | 'list';
-  seedText?: string;
-  seedListPath?: string;
   /** 页面级状态（main.ts 注入），随存档一起恢复。 */
   theme?: 'dark' | 'light';
   locale?: 'zh' | 'en';
@@ -466,20 +407,6 @@ interface SelectedStructure {
   spongeRooms?: number | null;
   /** Set when the user clicked a trial cage column instead of the chamber icon. */
   cage?: TrialCageColumn;
-  /** Geode icon: generate that chunk and show its budding-amethyst counts. */
-  geode?: {
-    state: 'pending' | 'ready' | 'failed';
-    /** 最大母岩数（该晶洞的全部母岩）。 */
-    budding?: number;
-    /** 常见下限母岩数（同批加载下会落地的）。 */
-    buddingRealistic?: number;
-    /** 下限母岩数（任何加载顺序都必然落地的）。 */
-    buddingLower?: number;
-  };
-  /** Click-time swamp hut avg Y + biome gate (only after a successful eval). */
-  swampHut?: { y: number; canGenerate: boolean };
-  /** Dungeon-search overlay marker (mob/source; no deep/shallow layer). */
-  dungeon?: { mob: number; source: number };
 }
 
 /** Compact portal data kept in the map cache. Y is exact (see stronghold_detail.h). */
@@ -565,17 +492,6 @@ function parseSession(raw: string | null): MapSession | null {
     const zoom = Number(data.zoom);
     const filters = data.lootFilters;
     const seed = data.seed.trim();
-    const searchers =
-      data.searchers && typeof data.searchers === 'object' ? data.searchers : undefined;
-    const lifted = liftSharedSeedFromSearchers(
-      searchers,
-      {
-        seedMode: data.seedMode === 'single' || data.seedMode === 'list' ? data.seedMode : undefined,
-        seedText: typeof data.seedText === 'string' ? data.seedText : undefined,
-        seedListPath: typeof data.seedListPath === 'string' ? data.seedListPath : undefined,
-      },
-      seed,
-    );
     return {
       seed,
       version: named,
@@ -601,10 +517,6 @@ function parseSession(raw: string | null): MapSession | null {
         disc: filters?.disc !== false,
         sherd: filters?.sherd !== false,
       },
-      searchers: stripAllSearcherSeedFields(searchers),
-      seedMode: lifted.seedMode,
-      seedText: lifted.seedText,
-      seedListPath: lifted.seedListPath,
       theme: data.theme === 'dark' || data.theme === 'light' ? data.theme : undefined,
       locale: data.locale === 'zh' || data.locale === 'en' ? data.locale : undefined,
       biomeGroupScheme:
@@ -686,8 +598,6 @@ export class MapView {
   private dragging = false;
   private lastX = 0;
   private lastZ = 0;
-  /** setSeedDraft() 已把种子写入输入框但还没重绘；下次提交时必须强制换图。 */
-  private draftDirty = false;
   private tiles = new Map<string, CachedTile>();
   private inflight = new Set<string>();
   private pending = new Map<string, TileJob>();
@@ -733,16 +643,11 @@ export class MapView {
   private biomeHighlightKey = '\0';
   private terrainFailed = false;
   private icons = new Map<string, HTMLImageElement>();
-  /** Temporary dungeon-search overlay (one result click); not the full hit list. */
-  private dungeonMarkers: Array<{ x: number; y: number; z: number; mob: number; source: number }> = [];
   private slimeCanvas: HTMLCanvasElement | null = null;
   private slimeSeed = '';
   private slimeOrigin = { cx: 0, cz: 0 };
   private slimeSpan = { w: 0, h: 0 };
   private slimeFlight = false;
-  private spawnOverlays: SpawnOverlay[] = [];
-  private spawnMidpoint = false;
-  private areaOverlay: MapAreaOverlay | null = null;
   private trialTypeId = -1;
   private trialDetail = new Map<string, TrialChamberDetail>();
   private trialInflight = new Set<string>();
@@ -760,13 +665,8 @@ export class MapView {
   private strongholdView = 0;
   private strongholdTimer = 0;
   private strongholdFailed = false;
-  /** Click-time swamp hut height cache: seed|mc|large|x|z → avg Y + biome gate. */
-  private swampHutDetail = new Map<string, { y: number; canGenerate: boolean }>();
-  /** Coords that failed or returned null; skip re-request until world/version changes. */
-  private swampHutFailed = new Set<string>();
   private biomeName = '';
   private saveTimer = 0;
-  private collectSearchers: (() => Record<string, unknown>) | null = null;
   private collectSessionExtra: (() => Record<string, unknown>) | null = null;
   private loaded = false;
   private saveNoticeShown = false;
@@ -916,8 +816,6 @@ export class MapView {
     this.schedule(true);
     this.queueFeatures();
     this.loaded = true;
-    // 没有旧 session 时立即生成一份；旧文件存在时等搜索器条件恢复后再写，避免
-    // 用默认条件覆盖存档里的 searchers。
     if (!hadSession) this.persistSession();
     this.onSeedChange(this.getSeed());
     return session;
@@ -937,11 +835,6 @@ export class MapView {
     return this.loaded;
   }
 
-  /** 自动保存/导出 session 时附带各搜索器的条件。 */
-  setSearcherStateProvider(provider: () => Record<string, unknown>): void {
-    this.collectSearchers = provider;
-  }
-
   /** 自动保存/导出 session 时附带页面级状态（主题/语言等）。 */
   setSessionExtraProvider(provider: () => Record<string, unknown>): void {
     this.collectSessionExtra = provider;
@@ -952,30 +845,13 @@ export class MapView {
     this.flushSession();
   }
 
-  /** 女巫小屋搜索开始时的世界预设快照：大型生物群系跟随地图勾选。 */
-  getLargeBiomes(): boolean {
-    return this.large.checked && Number(this.dimension.value) === 0;
-  }
-
-  /** 当前地图版本名（例如 1.21.3 / 26.3），用于结果跳转时选择地图版本。 */
-  getVersionName(): string {
+  private currentVersionName(): string {
     const version = this.versions.find((item) => String(item.id) === this.version.value);
     return version?.name ?? '';
   }
 
   private notifyVersionChange(): void {
-    this.onVersionChange(this.getVersionName());
-  }
-
-  /** 当前地图 Y；带 dimension 但没传 y 时 jumpTo 会重置，结果跳转需显式保留。 */
-  getY(): number {
-    const value = Number(this.y.value);
-    return Number.isFinite(value) ? value : 64;
-  }
-
-  clearAreaOverlay(): void {
-    this.areaOverlay = null;
-    this.queueDraw();
+    this.onVersionChange(this.currentVersionName());
   }
 
   center(x: number, z: number): void {
@@ -989,34 +865,15 @@ export class MapView {
   setSeed(seed: string, announce = true): void {
     const value = seed.trim();
     if (!value) return;
-    /* 搜索页输入时 setSeedDraft() 已经把输入框同步成新种子；此时即使值相同，
-     * 也必须清空瓦片并重绘，否则地图仍停在上一个种子。 */
-    if (this.seed.value.trim() === value && !this.draftDirty) {
+    if (this.seed.value.trim() === value) {
       if (announce) this.onSeedChange(value);
       return;
     }
-    this.draftDirty = false;
     this.seed.value = value;
     this.persistSession();
-    this.clearSpawnCircles();
-    this.clearAreaOverlay();
     this.schedule(true);
     this.queueFeatures();
     if (announce) this.onSeedChange(value);
-  }
-
-  /** 搜索页输入种子时先同步“待保存”的值，不触发地图重绘；失焦/回车仍走 setSeed。 */
-  setSeedDraft(seed: string): void {
-    const value = seed.trim();
-    if (!value) return;
-    this.draftDirty = true;
-    this.seed.value = value;
-    this.persistSession();
-  }
-
-  /** 切回地图页时，把搜索页留下但还没提交的草稿种子真正画出来。 */
-  commitDraft(): void {
-    if (this.draftDirty) this.setSeed(this.getSeed(), false);
   }
 
   setY(y: number): void {
@@ -1024,34 +881,6 @@ export class MapView {
     this.persistSession();
     this.schedule(true);
     this.queueFeatures();
-  }
-
-  clearSpawnCircles(): void {
-    if (!this.spawnOverlays.length && !this.spawnMidpoint) return;
-    this.spawnOverlays = [];
-    this.spawnMidpoint = false;
-    this.queueDraw();
-  }
-
-  /** Temporary overlay for one dungeon result (not cubiomes structure scan). */
-  setDungeonMarkers(
-    markers: Array<{ x: number; y: number; z: number; mob: number; source: number }>,
-  ): void {
-    this.dungeonMarkers = markers;
-    if (
-      this.selected?.dungeon &&
-      !markers.some(
-        (m) =>
-          m.x === this.selected!.x &&
-          m.z === this.selected!.z &&
-          m.y === this.selected!.y &&
-          m.mob === this.selected!.dungeon!.mob &&
-          m.source === this.selected!.dungeon!.source,
-      )
-    ) {
-      this.clearSelection();
-    }
-    this.queueDraw();
   }
 
   /** Resolve a searcher/session version label to a listed map version. */
@@ -1063,8 +892,6 @@ export class MapView {
 
   jumpTo(options: JumpOptions): void {
     this.clearSelection();
-    // Drop temporary dungeon overlays unless the caller re-sets them after jump.
-    if (this.dungeonMarkers.length) this.setDungeonMarkers([]);
     const previous = {
       seed: this.seed.value.trim(),
       version: this.version.value,
@@ -1077,7 +904,6 @@ export class MapView {
     let nextY = options.y != null ? String(options.y) : this.y.value;
     if (options.seed != null && nextSeed) {
       this.seed.value = nextSeed;
-      this.draftDirty = false;
       this.onSeedChange(nextSeed);
     }
     if (options.mcVersion) {
@@ -1128,28 +954,6 @@ export class MapView {
     // Panning keeps the current tiles on screen. Only a seed/Y/version/dimension change drops the cache.
     this.schedule(worldChanged);
     if (this.dimension.value !== previous.dim) this.onDimensionChange(this.getDim());
-    this.spawnOverlays =
-      options.spawnCenters?.map((center) => ({
-        x: center.x,
-        z: center.z,
-        shape: center.shape ?? 'circle',
-        radii: center.radii,
-        outer: center.outer,
-      })) ??
-      (options.spawnCircles
-        ? [
-            {
-              x: options.x,
-              z: options.z,
-              shape: options.spawnShape ?? 'circle',
-              radii: options.spawnRadii,
-              outer: options.spawnOuter,
-              label: options.spawnLabel,
-            },
-          ]
-        : []);
-    this.spawnMidpoint = !!options.spawnMidpoint && this.spawnOverlays.length >= 2;
-    this.areaOverlay = options.areaOverlay ?? null;
     this.queueFeatures();
     if (versionChanged) this.notifyVersionChange();
     requestAnimationFrame(() => {
@@ -1184,20 +988,6 @@ export class MapView {
     const dim = Number(this.dimension.value);
     const y = Number(this.y.value);
     const seed = this.seed.value.trim() || '0';
-    const rawSearchers = this.collectSearchers ? this.collectSearchers() : undefined;
-    const panels: PanelSeedSnapshot[] = rawSearchers
-      ? Object.values(rawSearchers).map((state) => {
-          if (!state || typeof state !== 'object') return {};
-          const s = state as Record<string, unknown>;
-          return {
-            seedMode: s.seedMode === 'single' || s.seedMode === 'list' ? s.seedMode : undefined,
-            seed: typeof s.seed === 'string' ? s.seed : undefined,
-            seedText: typeof s.seedText === 'string' ? s.seedText : undefined,
-            seedListPath: typeof s.seedListPath === 'string' ? s.seedListPath : undefined,
-          };
-        })
-      : [];
-    const packed = packSharedSeedSync(collectSharedSearchSeed(panels, seed));
     const data: MapSessionData = {
       kind: 'aio-session',
       version: APP_VERSION,
@@ -1215,10 +1005,6 @@ export class MapView {
       showLiquidSurface: this.liquidSurface.checked,
       features: this.features.filter((feature) => this.enabled.has(feature.id)).map((feature) => feature.key),
       lootFilters: { ...this.lootFilters },
-      searchers: stripAllSearcherSeedFields(rawSearchers),
-      seedMode: packed.seedMode,
-      seedText: packed.seedText || undefined,
-      seedListPath: packed.seedListPath || undefined,
     };
     // 页面级状态（主题/语言）由 main.ts 注入，保证 map 自己触发的存档
     // 与宿主定时保存写出的字段一致。
@@ -1228,7 +1014,6 @@ export class MapView {
 
   applySnapshot(data: MapSessionData): void {
     this.seed.value = data.seed;
-    this.draftDirty = false;
     const match = this.findVersion(data.mcVersion ?? '');
     if (match) this.version.value = String(match.id);
     this.dimension.value = String(data.dim);
@@ -1404,14 +1189,13 @@ export class MapView {
         return `<option value="${dim}" data-key="${key}"></option>`;
       })
       .join('');
-    /** 种子/版本/维度/大型生物群系变了：世界语义变了，清掉刷怪圈等临时叠加。 */
+    /** 种子/版本/维度/大型生物群系变了：世界语义变了。 */
     const worldChanged = () => {
-      this.clearSpawnCircles();
       this.persistSession();
       this.schedule(true);
       this.queueFeatures();
     };
-    /** 仅改采样/展示高度：重画地形，但保留刷怪圈、范围框等已有叠加内容。 */
+    /** 仅改采样/展示高度：重画地形。 */
     const yChanged = () => {
       this.persistSession();
       this.schedule(true);
@@ -1488,8 +1272,6 @@ export class MapView {
       this.queueDraw();
     });
     this.seed.addEventListener('change', () => {
-      this.draftDirty = false;
-      this.clearSpawnCircles();
       this.persistSession();
       this.schedule(true);
       this.queueFeatures();
@@ -1707,8 +1489,6 @@ export class MapView {
           this.placed = this.placed.filter((item) => item.type !== id);
           if (id === this.trialTypeId) this.clearTrialDetail();
           if (id === this.strongholdTypeId) this.clearStrongholdDetail();
-          const feature = this.features.find((entry) => entry.id === id);
-          if (feature?.key === 'swamp_hut') this.clearSwampHutDetail();
           if (this.selected?.type === id) this.clearSelection();
         }
         if (id === -2) this.slimeCanvas = null;
@@ -1778,29 +1558,6 @@ export class MapView {
     this.queueDraw();
   }
 
-  private selectDungeonMarker(marker: {
-    x: number;
-    y: number;
-    z: number;
-    mob: number;
-    source: number;
-  }): void {
-    this.selectedLootChest = null;
-    this.selectGen += 1;
-    this.selected = {
-      type: -1,
-      key: 'dungeon_spawner',
-      x: marker.x,
-      z: marker.z,
-      y: marker.y,
-      variant: 0,
-      details: 'ready',
-      dungeon: { mob: marker.mob, source: marker.source },
-    };
-    this.renderSelectedInfo();
-    this.queueDraw();
-  }
-
   private selectStructure(item: Placed, cage?: TrialCageColumn): void {
     const feature = this.features.find((entry) => entry.id === item.type);
     if (!feature) return;
@@ -1861,39 +1618,6 @@ export class MapView {
             this.queueDraw();
           });
       }
-    } else if (feature.key === 'geode') {
-      selected.details = 'pending';
-      selected.geode = { state: 'pending' };
-      void call<GeodeChunkInfo | null>('geodeChunk', {
-        version: this.getVersionName(),
-        seed: this.getSeed(),
-        x: item.x,
-        z: item.z,
-      })
-        .then((info) => {
-          if (token !== this.selectGen || this.selected !== selected) return;
-          if (!info || !this.geodeCountsAvailable(info)) {
-            // Submodule missing, engine error, or incomplete payload: hide counts.
-            selected.geode = undefined;
-            selected.details = 'none';
-            this.renderSelectedInfo();
-            return;
-          }
-          selected.geode = {
-            state: 'ready',
-            budding: info.budding,
-            buddingRealistic: info.buddingRealistic,
-            buddingLower: info.buddingLower,
-          };
-          selected.details = 'ready';
-          this.renderSelectedInfo();
-        })
-        .catch(() => {
-          if (token !== this.selectGen || this.selected !== selected) return;
-          selected.geode = undefined;
-          selected.details = 'none';
-          this.renderSelectedInfo();
-        });
     } else if (feature.key === 'fortress') {
       if (item.large) {
         selected.large = item.large;
@@ -1950,95 +1674,9 @@ export class MapView {
             this.queueDraw();
           });
       }
-    } else if (feature.key === 'swamp_hut') {
-      this.beginSwampHutEval(item, selected, token);
     }
-
     this.renderSelectedInfo();
     this.queueDraw();
-  }
-
-  /** 1.18+ only; older maps keep the original no-Y inspector. */
-  private swampHutEvalAllowed(): boolean {
-    const v = versionTuple(this.getVersionName());
-    return !!v && (v[0] > 1 || (v[0] === 1 && v[1] >= 18));
-  }
-
-  private swampHutCacheKey(x: number, z: number): string {
-    const state = this.state();
-    return `${state.seed}|${state.mc}|${state.largeBiomes ? 1 : 0}|${x}|${z}`;
-  }
-
-  /**
-   * Click-only lysh height/biome probe. Failures stay silent (no Y, no translucency).
-   * Successful !canGenerate marks the icon translucent like heightRejected.
-   */
-  private beginSwampHutEval(item: Placed, selected: SelectedStructure, token: number): void {
-    if (!this.swampHutEvalAllowed()) {
-      selected.details = 'none';
-      return;
-    }
-    const key = this.swampHutCacheKey(item.x, item.z);
-    if (this.swampHutFailed.has(key)) {
-      selected.details = 'none';
-      return;
-    }
-    const cached = this.swampHutDetail.get(key);
-    if (cached) {
-      this.applySwampHutResult(item, selected, cached);
-      return;
-    }
-    selected.details = 'pending';
-    void call<SwampHutHeightInfo | null>('swampHutHeight', {
-      ...this.state(),
-      x: item.x,
-      z: item.z,
-    })
-      .then((info) => {
-        if (token !== this.selectGen || this.selected !== selected) return;
-        if (!info || typeof info.y !== 'number') {
-          this.swampHutFailed.add(key);
-          selected.details = 'none';
-          selected.swampHut = undefined;
-          this.renderSelectedInfo();
-          return;
-        }
-        const result = { y: info.y, canGenerate: !!info.canGenerate };
-        this.swampHutDetail.set(key, result);
-        this.applySwampHutResult(item, selected, result);
-        this.renderSelectedInfo();
-        this.queueDraw();
-      })
-      .catch(() => {
-        if (token !== this.selectGen || this.selected !== selected) return;
-        this.swampHutFailed.add(key);
-        selected.details = 'none';
-        selected.swampHut = undefined;
-        this.renderSelectedInfo();
-      });
-  }
-
-  private applySwampHutResult(
-    item: Placed,
-    selected: SelectedStructure,
-    result: { y: number; canGenerate: boolean },
-  ): void {
-    selected.swampHut = result;
-    selected.details = 'ready';
-    if (!result.canGenerate) {
-      selected.heightRejected = true;
-      item.heightRejected = true;
-    }
-  }
-
-  /** Re-apply cached !canGenerate marks after a fresh structures() load. */
-  private applyCachedSwampHutRejected(): void {
-    for (const item of this.placed) {
-      const feature = this.features.find((entry) => entry.id === item.type);
-      if (feature?.key !== 'swamp_hut') continue;
-      const cached = this.swampHutDetail.get(this.swampHutCacheKey(item.x, item.z));
-      if (cached && !cached.canGenerate) item.heightRejected = true;
-    }
   }
 
   private renderSelectedInfo(): void {
@@ -2051,16 +1689,6 @@ export class MapView {
     const icon = this.structureIconName(selected.key, selected.variant);
     this.infoIcon.src = icon ? `/icons/${icon}.png` : '';
     this.infoIcon.style.display = icon ? '' : 'none';
-    if (selected.dungeon) {
-      const mob = t(`dungeon.mob.${DUNGEON_MOB[selected.dungeon.mob] ?? 'zombie'}`);
-      this.infoName.textContent = mob;
-      this.infoCoords.textContent =
-        typeof selected.y === 'number'
-          ? `(${selected.x}, ${selected.y}, ${selected.z})`
-          : `(${selected.x}, ${selected.z})`;
-      this.infoDetails.innerHTML = '';
-      return;
-    }
     const name = this.structureVariantLabel(selected.key, selected.variant);
     this.infoName.textContent = name;
     this.infoCoords.textContent = `(${selected.x}, ${selected.z})`;
@@ -2070,16 +1698,6 @@ export class MapView {
       rows.push(`<div>${escapeText(t('common.map.heightY', { y: selected.y }))}</div>`);
     } else if (selected.large) {
       rows.push(`<div>${this.boxSizeText(selected.large)}</div>`);
-    } else if (selected.key === 'swamp_hut') {
-      if (selected.swampHut) {
-        rows.push(`<div>${escapeText(t('common.map.heightY', { y: selected.swampHut.y }))}</div>`);
-        if (!selected.swampHut.canGenerate) {
-          rows.push(`<div class="muted">${escapeText(t('common.map.swampHutNotGenerated'))}</div>`);
-        }
-      } else if (selected.details === 'pending') {
-        rows.push(`<div>${escapeText(t('common.map.calculating'))}</div>`);
-      }
-      // Silent fallback (failed / pre-1.18 / null): no Y row — original inspector.
     } else if (selected.key === 'trial_chambers') {
       if (!this.trialDetailAllowed()) {
         // Large biomes: silent by design (no request, no drawing, no hint).
@@ -2138,29 +1756,6 @@ export class MapView {
           }
         }
       }
-    } else if (selected.key === 'geode' && selected.geode?.state === 'ready') {
-      const max = selected.geode.budding;
-      const realistic = selected.geode.buddingRealistic;
-      const lower = selected.geode.buddingLower;
-      if (
-        typeof max === 'number' &&
-        typeof realistic === 'number' &&
-        typeof lower === 'number' &&
-        Number.isFinite(max) &&
-        Number.isFinite(realistic) &&
-        Number.isFinite(lower)
-      ) {
-        // 三个口径：最大（全部母岩）/ 常见下限（同批加载会落地的）/ 下限（必然落地的）。
-        rows.push(
-          `<div>${escapeText(
-            t('common.map.geodeBuddingBounds', {
-              max,
-              realistic,
-              lower,
-            }),
-          )}</div>`,
-        );
-      }
     } else if (selected.key === 'stronghold') {
       // Y is exact: the backend reproduces vanilla's moveBelowSeaLevel, which
       // depends only on constant sea level / min Y plus the layout RNG state.
@@ -2191,8 +1786,7 @@ export class MapView {
       rows.push(`<div>${escapeText(t('common.map.boundsFailed'))}</div>`);
     }
 
-    // Swamp hut biome-gate uses its own muted line; skip the generic surface-height note.
-    if (selected.heightRejected && !(selected.key === 'swamp_hut' && selected.swampHut)) {
+    if (selected.heightRejected) {
       rows.push(`<div class="muted">${escapeText(t('common.map.heightRejected'))}</div>`);
     }
 
@@ -2244,11 +1838,6 @@ export class MapView {
       this.renderSelectedInfo();
       return;
     }
-    const dungeon = this.findDungeonMarker(screenX, screenY);
-    if (dungeon) {
-      this.selectDungeonMarker(dungeon);
-      return;
-    }
     const radius = ICON_SIZE / 2 + 6;
     let best: Placed | null = null;
     let bestDistance = radius * radius;
@@ -2298,14 +1887,6 @@ export class MapView {
   private async writeSession(): Promise<void> {
     if (!this.loaded) return;
     const snapshot = this.exportSnapshot();
-    const packed = await packSharedSeedForSession({
-      seedMode: snapshot.seedMode === 'list' ? 'list' : 'single',
-      seedText: snapshot.seedText || '',
-      seedListPath: snapshot.seedListPath || '',
-    });
-    snapshot.seedMode = packed.seedMode;
-    snapshot.seedText = packed.seedText || undefined;
-    snapshot.seedListPath = packed.seedListPath || undefined;
     const text = serializeSession(snapshot);
     try {
       localStorage.setItem('aio.session', text);
@@ -2379,7 +1960,6 @@ export class MapView {
       this.placed = [];
       this.clearTrialDetail();
       this.clearStrongholdDetail();
-      this.clearSwampHutDetail();
       this.clearSelection();
     }
     this.queueDraw();
@@ -2424,12 +2004,6 @@ export class MapView {
     window.clearTimeout(this.trialTimer);
   }
 
-  /** Drop click-time swamp hut Y / biome-gate results when the world changes. */
-  private clearSwampHutDetail(): void {
-    this.swampHutDetail.clear();
-    this.swampHutFailed.clear();
-  }
-
   /** Same, for the stronghold portal layer. */
   private clearStrongholdDetail(): void {
     this.strongholdEpoch += 1;
@@ -2456,16 +2030,6 @@ export class MapView {
 
   private trialKey(x: number, z: number): string {
     return `${x}|${z}`;
-  }
-
-  /** Show budding counts only when the geode engine returned a complete success payload. */
-  private geodeCountsAvailable(info: GeodeChunkInfo): boolean {
-    if (info.ok === false || !info.exists) return false;
-    return (
-      Number.isFinite(info.budding) &&
-      Number.isFinite(info.buddingRealistic) &&
-      Number.isFinite(info.buddingLower)
-    );
   }
 
   /**
@@ -2906,10 +2470,7 @@ export class MapView {
       }
       this.evictTiles();
       this.drawGrid(ctx, scale);
-      this.drawAreaOverlay(ctx);
       this.drawSlime(ctx, state);
-      this.drawDungeonMarkers(ctx);
-      this.drawSpawnCircles(ctx);
       this.drawStructureFrames(ctx);
       this.drawTrialFrames(ctx);
       this.drawTrialSpawners(ctx);
@@ -3047,103 +2608,6 @@ export class MapView {
     this.queueDraw();
   }
 
-  private drawSpawnCircles(ctx: CanvasRenderingContext2D): void {
-    if (!this.spawnOverlays.length) return;
-    ctx.save();
-    ctx.strokeStyle = 'rgba(110, 220, 120, 0.95)';
-    ctx.lineWidth = 2;
-    ctx.fillStyle = 'rgba(110, 220, 120, 0.85)';
-    for (const overlay of this.spawnOverlays) {
-      const center = this.worldToScreen(overlay.x, overlay.z);
-      const shape = overlay.shape ?? 'circle';
-      if (shape === 'square') {
-        const half = Math.max(1, Math.floor(overlay.outer ?? overlay.radii?.[0] ?? 128));
-        this.drawWorldRect(
-          ctx,
-          overlay.x - half,
-          overlay.z - half,
-          overlay.x + half,
-          overlay.z + half,
-          'rgba(110, 220, 120, 0.95)',
-        );
-        ctx.strokeStyle = 'rgba(110, 220, 120, 0.95)';
-        ctx.lineWidth = 2;
-        for (const radius of overlay.radii ?? []) {
-          const px = radius * this.pixelsPerBlock;
-          ctx.beginPath();
-          ctx.arc(center.x, center.y, px, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-      } else {
-        for (const radius of overlay.radii ?? [24, 128]) {
-          const px = radius * this.pixelsPerBlock;
-          ctx.beginPath();
-          ctx.arc(center.x, center.y, px, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-      }
-      ctx.beginPath();
-      ctx.arc(center.x, center.y, 3, 0, Math.PI * 2);
-      ctx.fill();
-      if (overlay.label) {
-        const radius =
-          shape === 'square'
-            ? Math.max(1, Math.floor(overlay.outer ?? 128))
-            : (overlay.radii?.[0] ?? 128);
-        const px = radius * this.pixelsPerBlock;
-        ctx.font = '12px "Segoe UI", "Microsoft YaHei", sans-serif';
-        const width = ctx.measureText(overlay.label).width;
-        const fitsRight = center.x + px + 8 + width + 8 <= ctx.canvas.width;
-        const x = fitsRight ? center.x + px + 8 : center.x - px - 8 - width - 8;
-        const y = center.y - 8;
-        ctx.fillStyle = 'rgba(10, 12, 16, 0.86)';
-        ctx.fillRect(x - 4, y - 9, width + 8, 18);
-        ctx.strokeStyle = 'rgba(110, 220, 120, 0.75)';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(x - 4, y - 9, width + 8, 18);
-        ctx.fillStyle = '#d7f5dd';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(overlay.label, x, y);
-      }
-    }
-    if (this.spawnMidpoint && this.spawnOverlays.length >= 2) {
-      const a = this.spawnOverlays[0];
-      const b = this.spawnOverlays[1];
-      const mid = this.worldToScreen(Math.trunc((a.x + b.x) / 2), Math.trunc((a.z + b.z) / 2));
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
-      ctx.strokeStyle = 'rgba(20, 24, 30, 0.9)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(mid.x, mid.y, 4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  private drawAreaOverlay(ctx: CanvasRenderingContext2D): void {
-    const overlay = this.areaOverlay;
-    if (!overlay) return;
-    const color = overlay.color ?? '#e6bf5a';
-    if (overlay.kind === 'circle') {
-      const center = this.worldToScreen(overlay.x, overlay.z);
-      const radius = Math.max(1, overlay.radius ?? 128);
-      ctx.save();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2;
-      ctx.setLineDash([5, 4]);
-      ctx.beginPath();
-      ctx.arc(center.x, center.y, radius * this.pixelsPerBlock, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-      return;
-    }
-    const width = Math.max(1, overlay.width ?? 1);
-    const height = Math.max(1, overlay.height ?? 1);
-    const minX = overlay.x - Math.floor(width / 2);
-    const minZ = overlay.z - Math.floor(height / 2);
-    this.drawWorldRect(ctx, minX, minZ, minX + width - 1, minZ + height - 1, color);
-  }
 
   /**
    * Blit a 128×128 tile canvas into the map. When the on-screen size would
@@ -3548,7 +3012,6 @@ export class MapView {
       });
       if (token !== this.featureGen) return;
       this.placed = placed;
-      this.applyCachedSwampHutRejected();
       this.queueTrialDetails();
       this.queueStrongholdDetails();
       void this.refreshLootChests();
@@ -4097,46 +3560,6 @@ export class MapView {
     );
   }
 
-  private findDungeonMarker(
-    screenX: number,
-    screenY: number,
-  ): { x: number; y: number; z: number; mob: number; source: number } | null {
-    if (!this.dungeonMarkers.length) return null;
-    if (Number(this.dimension.value) !== 0) return null;
-    const hitR = DUNGEON_ICON_SIZE / 2 + 6;
-    let best: { x: number; y: number; z: number; mob: number; source: number } | null = null;
-    let bestDistance = hitR * hitR;
-    for (const marker of this.dungeonMarkers) {
-      const point = this.worldToScreen(marker.x + 0.5, marker.z + 0.5);
-      const dx = point.x - screenX;
-      const dy = point.y - screenY;
-      const distance = dx * dx + dy * dy;
-      if (distance <= bestDistance) {
-        bestDistance = distance;
-        best = marker;
-      }
-    }
-    return best;
-  }
-
-  private drawDungeonMarkers(ctx: CanvasRenderingContext2D): void {
-    if (!this.dungeonMarkers.length) return;
-    if (Number(this.dimension.value) !== 0) return;
-    const icon = this.loadIcon(ICONS.dungeon_spawner);
-    const size = DUNGEON_ICON_SIZE;
-    for (const marker of this.dungeonMarkers) {
-      const screen = this.worldToScreen(marker.x + 0.5, marker.z + 0.5);
-      if (icon.complete && icon.naturalWidth > 0) {
-        ctx.drawImage(icon, screen.x - size / 2, screen.y - size / 2, size, size);
-      } else {
-        ctx.fillStyle = COLORS.dungeon_spawner;
-        ctx.beginPath();
-        ctx.arc(screen.x, screen.y, size / 3, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-  }
-
   private drawSlime(ctx: CanvasRenderingContext2D, state: ReturnType<MapView['state']>): void {
     if (!this.slimeEnabled() || 16 * this.pixelsPerBlock <= 0.5) return;
     const view = this.viewBounds();
@@ -4235,13 +3658,12 @@ export class MapView {
     // always belongs on the stronghold icon, not on the portal.
     let point: { x: number; y: number };
     if (cage) point = this.worldToScreen(cage.x + 0.5, cage.z + 0.5);
-    else if (selected.dungeon) point = this.worldToScreen(selected.x + 0.5, selected.z + 0.5);
     else point = this.worldToScreen(selected.x, selected.z);
     ctx.save();
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    const radius = cage ? 5 : selected.dungeon ? DUNGEON_ICON_SIZE / 2 + 5 : ICON_SIZE / 2 + 5;
+    const radius = cage ? 5 : ICON_SIZE / 2 + 5;
     ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();

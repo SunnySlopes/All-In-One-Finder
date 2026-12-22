@@ -8,7 +8,7 @@
 #   native/host/build/WebView2Loader.dll (SDK)
 #   dist/                               (npm run build)
 #
-# Output: release/All-In-One Finder <version>.exe  (NSIS portable SFX)
+# Output: release/Loots Finder <version>.exe  (NSIS portable SFX)
 $ErrorActionPreference = 'Stop'
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -25,13 +25,37 @@ $dll = Join-Path $root 'native\build-engine\allinone.dll'
 if (-not (Test-Path $dll)) { $dll = Join-Path $root 'native\build-dll\allinone.dll' }
 if (-not (Test-Path $dll)) { $dll = Join-Path $root 'native\build\allinone.dll' }
 Need $dll 'run: npm run engine'
+$cache = Join-Path $root 'native\build-engine\CMakeCache.txt'
+if (Test-Path $cache) {
+    $homeLine = Select-String -Path $cache -Pattern '^CMAKE_HOME_DIRECTORY:' | Select-Object -First 1
+    $homeDir = if ($homeLine) { ($homeLine.Line -split '=', 2)[1] } else { '' }
+    $want = ((Resolve-Path (Join-Path $root 'native')).Path -replace '\\', '/').TrimEnd('/')
+    $homeNorm = ($homeDir -replace '\\', '/').TrimEnd('/')
+    if ($homeNorm -and -not [string]::Equals($homeNorm, $want, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "allinone.dll was configured from $homeDir`n  -> run: npm run engine"
+    }
+}
+$dllText = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($dll))
+$forbidden = @(
+    'searchStart', 'flowerFarmStart', 'geodeStart', 'riverSearchStart',
+    'fortressSearchStart', 'noslimeStart', 'trialStart', 'witchSearchStart',
+    'slimeFarmStart', 'lowySupports', 'dungeonStart', 'multiMonumentSearchStart',
+    'doubleMonumentSearchStart'
+)
+$leaked = @($forbidden | Where-Object { $dllText.Contains($_) })
+if ($leaked.Count -gt 0) {
+    throw ("allinone.dll still contains unused searcher engines: {0}`n  -> run: npm run engine" -f ($leaked -join ', '))
+}
+foreach ($needName in @('lootChests', 'renderTile', 'trialChambers', 'strongholdPortals')) {
+    if (-not $dllText.Contains($needName)) { throw "allinone.dll is missing $needName`n  -> run: npm run engine" }
+}
 Need (Join-Path $root 'native\host\build\WebView2Loader.dll') 'copy WebView2Loader.dll from the SDK'
 Need (Join-Path $root 'dist\index.html') 'run: npm run build'
 
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $stage, (Join-Path $stage 'web'), (Join-Path $stage 'dist') | Out-Null
 
-Copy-Item (Join-Path $root 'native\host\build\aio-host.exe') (Join-Path $stage 'All-In-One Finder.exe')
+Copy-Item (Join-Path $root 'native\host\build\aio-host.exe') (Join-Path $stage 'Loots Finder.exe')
 Copy-Item $dll (Join-Path $stage 'allinone.dll')
 Copy-Item (Join-Path $root 'native\host\build\WebView2Loader.dll') (Join-Path $stage 'WebView2Loader.dll')
 Copy-Item (Join-Path $root 'native\host\web\bridge.js') (Join-Path $stage 'web\bridge.js')
@@ -56,7 +80,7 @@ try {
     Pop-Location
 }
 
-$out = Join-Path $release ("All-In-One Finder {0}.exe" -f $version)
-$zip = Join-Path $release ("All-In-One Finder {0}.zip" -f $version)
+$out = Join-Path $release ("Loots Finder {0}.exe" -f $version)
+$zip = Join-Path $release ("Loots Finder {0}.zip" -f $version)
 if (Test-Path $zip) { Remove-Item $zip -Force -ErrorAction SilentlyContinue }
 Get-Item $out | Select-Object FullName, @{n = 'MB'; e = { [math]::Round($_.Length / 1MB, 2) } }

@@ -40,7 +40,8 @@
 namespace {
 
 constexpr wchar_t kWindowClass[] = L"AioHostWindow";
-constexpr wchar_t kWindowTitle[] = L"All-In-One Finder";
+constexpr wchar_t kWindowTitle[] = L"战利品查找器";
+constexpr wchar_t kAppDataFolder[] = L"lootsfinder";
 constexpr wchar_t kSecondaryTitleSuffix[] = L" [Dummy]";
 constexpr wchar_t kVirtualHost[] = L"app.local";
 
@@ -1054,7 +1055,7 @@ bool retryWithTempProfile()
     if (!GetTempPathW(MAX_PATH, tempRoot))
         return false;
     wchar_t name[96] = {};
-    _snwprintf_s(name, _countof(name), _TRUNCATE, L"All-In-One Finder\\t%lu-%llu\\WebView2",
+    _snwprintf_s(name, _countof(name), _TRUNCATE, L"lootsfinder\\t%lu-%llu\\WebView2",
                  GetCurrentProcessId(), static_cast<unsigned long long>(GetTickCount64()));
     g_userDataDir = joinPath(tempRoot, name);
     ensureDir(g_userDataDir);
@@ -1168,7 +1169,7 @@ std::wstring localAppDataDir()
                                        SHGFP_TYPE_CURRENT, fallback)))
             base = fallback;
     }
-    return base.empty() ? L"." : joinPath(base, L"All-In-One Finder");
+    return base.empty() ? L"." : joinPath(base, kAppDataFolder);
 }
 
 std::wstring envPath(const wchar_t *name)
@@ -1185,10 +1186,10 @@ std::wstring envPath(const wchar_t *name)
 }
 
 /**
- * Pick the writable, persistent app-data base. LocalAppData is always preferred;
- * an existing session in an older fallback location (Roaming AppData, the portable
- * exe's folder, Documents, TEMP) is migrated there once. Only if LocalAppData is
- * not writable does the old fallback chain apply.
+ * Pick the writable, persistent app-data base under the isolated `lootsfinder`
+ * folder. LocalAppData is always preferred. This app does not read or migrate
+ * previous All-In-One Finder sessions. Only if LocalAppData is not writable
+ * does the fallback chain apply.
  *
  * AIO_SESSION_BASE can force a base directory for unusual environments.
  */
@@ -1203,53 +1204,26 @@ std::wstring appDataBaseDir(const std::wstring &portableDir)
     if (const auto overrideDir = envPath(L"AIO_SESSION_BASE"); !overrideDir.empty())
         return overrideDir;
 
-    std::vector<std::wstring> legacy;
+    std::vector<std::wstring> fallbacks;
     if (const auto roaming = envPath(L"APPDATA"); !roaming.empty())
-        legacy.push_back(joinPath(roaming, L"All-In-One Finder"));
+        fallbacks.push_back(joinPath(roaming, kAppDataFolder));
     if (!portableDir.empty())
-    {
-        legacy.push_back(joinPath(portableDir, L"All-In-One Finder Data"));
-        // Very old builds stored the session directly next to the executable.
-        legacy.push_back(portableDir);
-    }
+        fallbacks.push_back(joinPath(portableDir, kAppDataFolder));
     wchar_t documents[MAX_PATH] = {};
     if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT, documents)))
-        legacy.push_back(joinPath(documents, L"All-In-One Finder"));
+        fallbacks.push_back(joinPath(documents, kAppDataFolder));
     wchar_t temp[MAX_PATH] = {};
     if (GetTempPathW(MAX_PATH, temp))
-        legacy.push_back(joinPath(temp, L"All-In-One Finder"));
+        fallbacks.push_back(joinPath(temp, kAppDataFolder));
 
-    // LocalAppData is the canonical location. If this is the first launch after an
-    // older build saved elsewhere, copy that one session over once.
     const std::wstring local = localAppDataDir();
     const std::wstring localSession = joinPath(local, L"session");
     if (writableDir(localSession))
-    {
-        const std::wstring current = joinPath(localSession, L"map.json");
-        if (GetFileAttributesW(current.c_str()) == INVALID_FILE_ATTRIBUTES)
-        {
-            for (const auto &candidate : legacy)
-            {
-                if (!hasSession(candidate)) continue;
-                const std::wstring source =
-                    joinPath(joinPath(candidate, L"session"), L"map.json");
-                if (CopyFileW(source.c_str(), current.c_str(), FALSE))
-                {
-                    std::fwprintf(stderr, L"[host] migrated session from %ls\n", candidate.c_str());
-                    // The old copy is no longer used; remove it so the user does not
-                    // keep wondering why the "same-folder" session is still there.
-                    DeleteFileW(source.c_str());
-                    RemoveDirectoryW(joinPath(candidate, L"session").c_str());
-                    break;
-                }
-            }
-        }
         return local;
-    }
 
-    // LocalAppData is not writable (managed/redirected machine): keep the old
-    // fallback chain so the app still runs and persists somewhere.
-    std::vector<std::wstring> candidates = legacy;
+    // LocalAppData is not writable (managed/redirected machine): keep a
+    // fallback chain under the same lootsfinder folder name.
+    std::vector<std::wstring> candidates = fallbacks;
     candidates.insert(candidates.begin(), local);
     for (const auto &candidate : candidates)
         if (hasSession(candidate) && writableDir(joinPath(candidate, L"session")))
@@ -1313,9 +1287,9 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int)
         return 2;
     }
 
-    // Session data lives under a writable per-user base. LocalAppData is
-    // preferred; appDataBaseDir() migrates older locations and only falls back
-    // if LocalAppData itself is not writable.
+    // Session data lives under a writable per-user lootsfinder base. LocalAppData
+    // is preferred; appDataBaseDir() only falls back if LocalAppData itself is
+    // not writable. Previous All-In-One Finder sessions are left untouched.
     const std::wstring userBase = appDataBaseDir(config.portableDir);
     ensureDir(userBase);
     const std::wstring sessionRoot = joinPath(userBase, L"session");
@@ -1337,20 +1311,6 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int)
                                      L"\n\n错误码：" + std::to_wstring(static_cast<unsigned long>(sessionError)) +
                                      L"\n\n可设置环境变量 AIO_SESSION_BASE 指向一个可写目录后重试。";
         MessageBoxW(nullptr, message.c_str(), kWindowTitle, MB_ICONERROR);
-    }
-
-    // Older portable builds kept the session next to the exe; adopt it once.
-    const std::wstring legacySession = joinPath(config.portableDir, L"session\\map.json");
-    const std::wstring currentSession = joinPath(sessionRoot, L"map.json");
-    if (GetFileAttributesW(currentSession.c_str()) == INVALID_FILE_ATTRIBUTES
-        && GetFileAttributesW(legacySession.c_str()) != INVALID_FILE_ATTRIBUTES)
-    {
-        if (CopyFileW(legacySession.c_str(), currentSession.c_str(), FALSE))
-        {
-            std::fwprintf(stderr, L"[host] migrated session from %ls\n", legacySession.c_str());
-            DeleteFileW(legacySession.c_str());
-            RemoveDirectoryW(joinPath(config.portableDir, L"session").c_str());
-        }
     }
 
     // Primary owns the mutex for this user-data base and writes session. A second

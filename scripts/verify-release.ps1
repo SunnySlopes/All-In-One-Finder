@@ -7,6 +7,7 @@
 #   - version resource matches package.json, company/license present
 #   - stage holds exactly the shippable files (no session/userdata/smoke residue)
 #   - host exe + allinone.dll import only Windows system DLLs (D8)
+#   - staged allinone.dll has map/loot APIs and no dropped searcher engines
 #   - WebView2Loader.dll is staged
 #   - a pristine copy of the stage passes --smoke (page -> host -> engine)
 $ErrorActionPreference = 'Stop'
@@ -14,7 +15,7 @@ $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $version = (Get-Content (Join-Path $root 'package.json') -Raw | ConvertFrom-Json).version
 $stage = Join-Path $root 'native\host\stage'
-$exe = Join-Path $root "release\All-In-One Finder $version.exe"
+$exe = Join-Path $root "release\Loots Finder $version.exe"
 $objdump = 'C:\msys64\ucrt64\bin\objdump.exe'
 $allow = @(
     'KERNEL32.dll', 'USER32.dll', 'GDI32.dll', 'SHELL32.dll', 'ole32.dll', 'comdlg32.dll',
@@ -37,7 +38,7 @@ Check 'version' ($vi -and $vi.FileVersion -eq $version -and $vi.ProductVersion -
 Check 'metadata' ($vi -and $vi.CompanyName -and $vi.LegalCopyright -eq 'GPL-3.0-only') `
     "Company='$($vi.CompanyName)' License='$($vi.LegalCopyright)'"
 
-$expectedTop = @('All-In-One Finder.exe', 'allinone.dll', 'WebView2Loader.dll', 'LICENSE.txt')
+$expectedTop = @('Loots Finder.exe', 'allinone.dll', 'WebView2Loader.dll', 'LICENSE.txt')
 $actualTop = @(Get-ChildItem $stage -File | Select-Object -ExpandProperty Name)
 $extra = $actualTop | Where-Object { $expectedTop -notcontains $_ }
 $missing = $expectedTop | Where-Object { $actualTop -notcontains $_ }
@@ -45,8 +46,22 @@ Check 'stage files' (($extra.Count -eq 0) -and ($missing.Count -eq 0)) `
     ("extra=[{0}] missing=[{1}]" -f ($extra -join ','), ($missing -join ','))
 Check 'stage dirs' ((Test-Path (Join-Path $stage 'dist\index.html')) -and (Test-Path (Join-Path $stage 'web\bridge.js'))) 'dist/ + web/'
 
+$dllPath = Join-Path $stage 'allinone.dll'
+$dllText = if (Test-Path $dllPath) { [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($dllPath)) } else { '' }
+$forbidden = @(
+    'searchStart', 'flowerFarmStart', 'geodeStart', 'riverSearchStart',
+    'fortressSearchStart', 'noslimeStart', 'trialStart', 'witchSearchStart',
+    'slimeFarmStart', 'lowySupports', 'dungeonStart', 'multiMonumentSearchStart',
+    'doubleMonumentSearchStart'
+)
+$leaked = @($forbidden | Where-Object { $dllText.Contains($_) })
+$required = @('lootChests', 'renderTile', 'trialChambers', 'strongholdPortals')
+$absent = @($required | Where-Object { -not $dllText.Contains($_) })
+Check 'engine surface' (($leaked.Count -eq 0) -and ($absent.Count -eq 0)) `
+    ("leaked=[{0}] missing=[{1}]" -f ($leaked -join ','), ($absent -join ','))
+
 if (Test-Path $objdump) {
-    foreach ($name in @('All-In-One Finder.exe', 'allinone.dll')) {
+    foreach ($name in @('Loots Finder.exe', 'allinone.dll')) {
         $path = Join-Path $stage $name
         $imports = & $objdump -p $path | Select-String 'DLL Name' |
             ForEach-Object { ($_.Line -split ':')[1].Trim() }
@@ -69,7 +84,7 @@ try {
     # The host is a GUI-subsystem exe: `&` would not wait for it, so use
     # Start-Process with redirects and check the real exit code.
     $errFile = Join-Path $probe 'smoke.err.txt'
-    $child = Start-Process -FilePath (Join-Path $probe 'All-In-One Finder.exe') `
+    $child = Start-Process -FilePath (Join-Path $probe 'Loots Finder.exe') `
         -ArgumentList @('--smoke', '--portable-dir', $probe) `
         -WorkingDirectory $probe -Wait -PassThru `
         -RedirectStandardOutput $out -RedirectStandardError $errFile

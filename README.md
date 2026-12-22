@@ -1,48 +1,25 @@
-# 定种多功能搜索器（All-In-One Finder）
+# 战利品查找器（Loots Finder）
 
 **简体中文** | [English](README.en.md)
 
-面向 Minecraft Java 版1.18+的**定种**桌面工具：在同一个窗口里浏览种子地图，并运行多种结构 / 地形搜索，打包形态为 Windows exe文件。
+面向 Minecraft Java 版 1.18+ 的定种桌面工具：浏览地图，叠加结构图标、地形与战利品图层。打包形态为 Windows exe 文件。
 
 ## 功能
 
-### 种子地图
+### 地图
 
 - 输入世界种子与游戏版本，浏览**主世界 / 下界 / 末地**群系地图
 - 支持大型生物群系、采样 Y、坐标网格、缩放与平移
-- 叠加常见结构与地物图标（可按类型勾选）
+- 叠加常见结构与地物图标（可按类型勾选，含紫水晶晶洞、女巫小屋、试炼密室、史莱姆区块）
 - 可选「展示地形」：**只在 1:1**（1 格 = 1 像素）绘制真实地表高度，叠加高程阴影，底图仍是群系颜色；1:4 及更远只显示群系地图。地形、洞穴/峡谷开口与岩浆海是同一个开关，不再有独立的洞穴选项，也没有等高线/边界线叠加
 - 洞穴层由 **loots** worldgen 绘制（噪声奶酪洞 + carver 峡谷/隧道 + aquifer）；采样切面为空时下探到空洞底板。岩浆开口以橙色半透明填充，水开口与干开口仍写入 mask 但不单独标注
 - 采样 Y 低于 256 时（含负值），高过采样高度的固体按采样高度削平；切面落在空洞内则显示该空洞底板（地图高度与悬停 `Y=` 为显示高度）。削平列保留原群系颜色，采样高度在岩浆面以下时悬停不再标注岩浆
 - 地表低于岩浆面（y ≤ -55）的格子统一按岩浆绘制（原版世界底部岩浆海），因此底层洞穴与空洞会显示为橙色；悬停 `Y=` 为最顶层固体方块（找不到固体时为 -64，标“理论值”），`lava=-54` 表示该列是岩浆海
 - 坐标跳转、 `/tp` 或 `(x, z)` 文本解析坐标
-- 可选绘制刷怪环（24 / 128）辅助规划挂机点
 - 会话可导出 / 导入
+- 群系配色可导入 / 导出，并支持按大陆性或温度分组
 
-### 搜索器
-
-| 搜索器               | 用途                                                                                                             |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| **低 Y 女巫小屋**    | 在给定范围内搜索低Y女巫小屋，支持单种子 / 种子列表                                                               |
-| **河流**             | 搜索刷怪环（24 < 距离 <= 128）内河流面积最大的点，可选计入溶洞面积                                               |
-| **低 Y 溶洞**        | 搜索刷怪环（24 < 距离 <= 128）内低Y存在溶洞的区域，可设置采样Y范围，可手动启用实验性 GPU 粗筛                    |
-| **大坑低 Y 溶洞**    | 在部分种子中以远快于正常搜索的速度寻找「大坑」类低Y溶洞，可设置采样Y范围                                         |
-| **史莱姆搜索器**     | 搜索刷怪环（24 < 距离 <= 128）内史莱姆生成面积最大的挂机点，可选按 y=-63 群系折算                                |
-| **无史莱姆**         | 搜索刷怪环内无史莱姆（及可选避开群系）面积最大的挂机点                                                           |
-| **二联海底神殿**     | 搜索二联海底神殿（要求二联神殿100%面积在刷怪环内）                                                               |
-| **多联海底神殿**     | 搜索三/四连海底神殿，可选单假人 / 双假人 / 单门三种面积口径，展示对应有效面积                                    |
-| **下界要塞十字路口** | 搜索**灵魂沙峡谷**中的二联/三联/四联十字路口（要求周围64格半径内无其他群系）                                     |
-| **下界要塞大范围**   | 搜索整体跨度（长/短边、高度）大于要求的要塞，支持边境四角模式                                                    |
-| **试炼刷怪笼**       | 搜索密室统计窗口内折算刷怪笼最多的挂机点，窗口支持圆形 / 方形                                                    |
-| **紫水晶母岩**       | 搜索玩家随机刻范围内母岩、晶洞数最多的挂机点，支持自动调用GPU进行粗筛                                            |
-| **全花种**           | 搜索主世界全花种农场选址，要求窗口范围内包含繁花森林 / 苍白花园 / 沼泽，可选包含桦木、樱花树林，支持查看地狱群系 |
-| **地牢查找器** | 搜索已确认可放置的地牢/矿井刷怪笼，支持联机聚类；结果可在地图上绘制刷怪笼标记                                   |
-
-支持单种子或种子列表、线程数、搜索范围（默认正方形或世界边界）、进度与暂停/停止；结果统一按各搜索器规则排序并截断前 1000 条后导出。
-
-低 Y 溶洞页可设置采样 Y 范围（默认 -63..-51，跨度上限 48 层）；计分以挂机点 Y=-40 为球心，逐层统计 24~128 球壳内的洞穴/河流格（球壳内全部计入，不再按区块裁剪），再按层数取平均。该页默认河流折算系数 0.70、面积占比 70%。大坑低 Y 溶洞页也有同一组 Y 范围填框，并按相同的球壳规则计算（不计河流面积）。
-
-地图与结构定位底层依赖 [cubiomes](https://github.com/xpple/cubiomes)（`tools/cubiomes`）。
+地图与结构定位底层依赖 [cubiomes](https://github.com/xpple/cubiomes)（`tools/cubiomes`）。试炼密室布局、要塞末地门与战利品图层由 `tools/loots` 提供。点击紫水晶或女巫小屋时显示结构坐标与小屋朝向框；不再调用搜索内核计算母岩数量或小屋平均高度。
 
 ### 战利品图层（`tools/loots`）
 
@@ -100,7 +77,7 @@
 | -------- | --------------------------------------------------------------- |
 | 桌面壳   | 自研 Win32 + WebView2 宿主（系统 Evergreen 运行时）             |
 | 前端     | Vite + TypeScript（手写 DOM，无 React/Vue）                     |
-| 原生引擎 | C/C++ DLL（cubiomes 地图与全部搜索器），稳定 C ABI + JSON       |
+| 原生引擎 | C/C++ DLL（cubiomes 地图 + loots 战利品/地形），稳定 C ABI + JSON |
 | 进程模型 | 宿主 + `--engine` 子进程（匿名管道、长度前缀 JSON、单线程串行） |
 | 打包     | NSIS portable（LZMA 单文件）                                    |
 
@@ -111,20 +88,20 @@
 `npm install` 除 Vite 与 TypeScript 外还会安装前端代码检查工具（ESLint 9 + typescript-eslint 8 + Prettier 3）。这些只在前端开发/检查时使用，**不参与** `npm run engine` / `npm run host` / `npm run package` 的原生构建，也不影响最终 exe 的体积。
 
 ```powershell
-git submodule update --init
+git submodule update --init tools/cubiomes tools/loots
 npm install
 
 npm run build       # 前端 → dist/
 npm run engine      # C/C++ 引擎 → native/build-engine/allinone.dll
 npm run host        # 宿主 → native/host/build/aio-host.exe（含图标与版本资源）
-npm run package     # 组装 stage + NSIS → release/All-In-One Finder <version>.exe
+npm run package     # 组装 stage + NSIS → release/Loots Finder <version>.exe
 ```
 
 开发与回归：
 
 ```powershell
 npm run dev         # Vite 5173 + 宿主 --dev（渲染层热更新）
-npm run regression  # 约 30 个原生用例（含地形/洞穴图层协议），经 aio-engine --serve 跑同一套引擎
+npm run regression  # 地图 / 战利品 / 地形协议用例，经 aio-engine --serve 跑同一套引擎
 npm run verify      # 发布门禁：体积 / 版本资源 / stage 清单 / 系统 DLL 依赖 / 冒烟
 ```
 
@@ -144,11 +121,9 @@ npm run regression:compare  # 对比两份回归产物（基线 vs 本次）是�
 
 说明：
 
-- 便携版解压到 `%TEMP%` 运行；会话优先保存到 `%LOCALAPPDATA%\All-In-One Finder\session`。若该位置不可写，会自动回退到 `%APPDATA%\All-In-One Finder`、`Documents\All-In-One Finder` 或 `%TEMP%\All-In-One Finder`；WebView2 配置与试炼/紫水晶检查点也放在同一个可写基目录下。可用环境变量 `AIO_SESSION_BASE` 强制指定基目录。旧版放在 exe 旁的 `session/map.json` 会在首次启动时自动迁移。
-- `npm run engine` 需要子模块就位，并且只支持 MSYS2 UCRT64（引擎依赖 GCC 的浮点口径与 AVX2 优化）。
-- GPU 粗筛是可选的运行时功能：OpenCL 通过 `OpenCL.dll` 动态加载，编译与打包不需要 NVIDIA 显卡、CUDA 或 OpenCL SDK；没有可用设备时自动回退 CPU。溶洞页的开关首次默认关闭，勾选后会写入会话；引擎的 stderr（含 OpenCL 设备信息）写入会话目录下的 `engine.log`，不再与 JSON 协议通道混用。
-- 不要对搜索子模块执行 `--recursive`：它们自带的 `cubiomes/` 必须保持未初始化，引擎只编译共享的 `tools/cubiomes`，否则会出现重复或版本不一致的 cubiomes 头文件。
-- 河流内核（DrownedCombinedFinder）沿用了历史路径 `tools/river`，内容已从旧的 RiverFinder JNI 换成本引擎；上游仓库里名为 `river-native`，但本仓库的目录名与 `.gitmodules`、`native/CMakeLists.txt` 均使用 `tools/river`。
+- 便携版解压到 `%TEMP%` 运行；会话优先保存到 `%LOCALAPPDATA%\lootsfinder\session`。若该位置不可写，会自动回退到 `%APPDATA%\lootsfinder`、`Documents\lootsfinder` 或 `%TEMP%\lootsfinder`；WebView2 配置也放在同一个可写基目录下。可用环境变量 `AIO_SESSION_BASE` 强制指定基目录。本程序使用独立的 `lootsfinder` 目录，不会读写之前 All-In-One Finder 的存档。
+- `npm run engine` 需要 `tools/cubiomes` 与 `tools/loots` 就位，并且只支持 MSYS2 UCRT64（引擎依赖 GCC 的浮点口径与 AVX2 优化）。
+- 引擎的 stderr 写入会话目录下的 `engine.log`，不与 JSON 协议通道混用。
 - 仓库根目录只保留源码与配置：原生构建产物由 CMake/Ninja 统一放在 `native/build*`（已被忽略），前端产物在 `dist/`，打包产物在 `release/`。
 - WebView2 需要 2021 年后的 Evergreen 运行时（`ICoreWebView2_3`）；缺失时启动会弹窗提示安装。
 
@@ -169,23 +144,8 @@ Copyright (C) 2026 SunnySlopes
 
 ## 致谢
 
-感谢所有人的贡献，没有你们的贡献，就没有这款搜索器
+感谢所有人的贡献，没有你们的贡献，就没有这款程序
 
 - 界面作者：SunnySlopes，设计参考自SlimeFinderGUI，作者：Bot_City
 - 地图展示：https://github.com/xpple/cubiomes ，作者：Cubitect、xpple
-- 低Y女巫小屋：https://github.com/M33Galaxy/LowYSwampHutFinderBase ，作者：M33三角座星系、SunnySlopes
-- 河流：https://github.com/SunnySlopes/DrownedCombinedFinder ，作者：打野别说话
-  （河流内核衍生自 https://github.com/Melationin/RiverFinder ，作者：若莫）
-- 低Y溶洞、大坑低Y溶洞：https://github.com/SunnySlopes/LowYDripstoneCaveFinderBase ，作者：SunnySlopes
-- 史莱姆区块：https://github.com/CITYWIDESIGN/SlimeRadar 、
-  https://github.com/CITYWIDESIGN/SlimeOptimizer ，作者：Bot_City
-- 无史莱姆：https://github.com/SunnySlopes/NoSlimeFinderBase ，作者：SunnySlopes
-- 二联海底神殿：https://github.com/SunnySlopes/doubleMonumentFinderBase ，作者：SunnySlopes
-- 多联海底神殿：https://github.com/SunnySlopes/DoubleMonumentForFixedSeed ，作者：浅唱清辞、SunnySlopes
-- 地狱堡垒十字路口、地狱堡垒大范围：https://github.com/SunnySlopes/FortressFinderBase ，作者：SunnySlopes
-- 试炼刷怪笼：https://github.com/SunnySlopes/trial-spawner-native ，作者：打野别说话
-- 紫水晶母岩：https://github.com/SunnySlopes/geode-native ，作者：打野别说话
-- 全花农场：https://github.com/SunnySlopes/FlowerFinderBase ，作者：SunnySlopes
-- 地牢查找器：https://github.com/SunnySlopes/DungeonFinder ，作者：SunnySlopes
 - 战利品图层：https://github.com/SunnySlopes/LootsFinder ，作者：SunnySlopes
-- 其中低Y溶洞搜索器和繁花搜索器感谢M33三角座星系的指导

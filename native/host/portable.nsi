@@ -1,4 +1,4 @@
-﻿; All-In-One Finder — portable launcher.
+﻿; Loots Finder — portable launcher.
 ;
 ; Extracts the app to a temporary directory, runs it with --portable-dir so the
 ; session/userdata folders stay next to the exe the user launched, then lets NSIS
@@ -15,9 +15,9 @@ Unicode true
   !define OUTDIR "..\..\release"
 !endif
 
-Name "All-In-One Finder"
-Caption "All-In-One Finder"
-OutFile "${OUTDIR}\All-In-One Finder ${APP_VERSION}.exe"
+Name "Loots Finder"
+Caption "Loots Finder"
+OutFile "${OUTDIR}\Loots Finder ${APP_VERSION}.exe"
 Icon "..\..\build\icon.ico"
 RequestExecutionLevel user
 SilentInstall silent
@@ -25,14 +25,14 @@ SetCompressor /SOLID lzma
 SetCompress force
 
 VIProductVersion "${APP_VERSION}.0"
-VIAddVersionKey /LANG=2052 "ProductName" "定种多功能搜索器"
-VIAddVersionKey /LANG=2052 "FileDescription" "All-In-One Finder"
+VIAddVersionKey /LANG=2052 "ProductName" "Loots Finder"
+VIAddVersionKey /LANG=2052 "FileDescription" "Loots Finder"
 VIAddVersionKey /LANG=2052 "FileVersion" "${APP_VERSION}"
 VIAddVersionKey /LANG=2052 "ProductVersion" "${APP_VERSION}"
 VIAddVersionKey /LANG=2052 "CompanyName" "SunnySlopes & more"
 VIAddVersionKey /LANG=2052 "LegalCopyright" "GPL-3.0-only"
-VIAddVersionKey /LANG=1033 "ProductName" "All-In-One Finder"
-VIAddVersionKey /LANG=1033 "FileDescription" "All-In-One Finder"
+VIAddVersionKey /LANG=1033 "ProductName" "Loots Finder"
+VIAddVersionKey /LANG=1033 "FileDescription" "Loots Finder"
 VIAddVersionKey /LANG=1033 "FileVersion" "${APP_VERSION}"
 VIAddVersionKey /LANG=1033 "ProductVersion" "${APP_VERSION}"
 VIAddVersionKey /LANG=1033 "CompanyName" "SunnySlopes & more"
@@ -42,5 +42,5 @@ Section "Main"
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
   File /r "stage\*.*"
-  ExecWait '"$PLUGINSDIR\All-In-One Finder.exe" --portable-dir "$EXEDIR"'
+  ExecWait '"$PLUGINSDIR\Loots Finder.exe" --portable-dir "$EXEDIR"'
 SectionEnd

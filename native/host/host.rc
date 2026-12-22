@@ -18,12 +18,12 @@ BEGIN
         BLOCK "040904b0"
         BEGIN
             VALUE "CompanyName", "SunnySlopes & more"
-            VALUE "FileDescription", "All-In-One Finder"
+            VALUE "FileDescription", "Loots Finder"
             VALUE "FileVersion", AIO_VERSION_STRING
             VALUE "InternalName", "aio-host"
             VALUE "LegalCopyright", "GPL-3.0-only"
-            VALUE "OriginalFilename", "All-In-One Finder.exe"
-            VALUE "ProductName", "All-In-One Finder"
+            VALUE "OriginalFilename", "Loots Finder.exe"
+            VALUE "ProductName", "Loots Finder"
             VALUE "ProductVersion", AIO_VERSION_STRING
         END
     END

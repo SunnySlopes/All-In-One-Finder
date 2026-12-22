@@ -1,14 +1,9 @@
 import type { BiomeGroupSchemeId } from './biome-groups';
 import { parseBiomeGroupScheme } from './biome-groups';
 import { APP_VERSION } from './i18n';
-import {
-  liftSharedSeedFromSearchers,
-  stripAllSearcherSeedFields,
-  type SeedMode,
-} from './search-seeds';
 import type { ThemeId } from './theme';
 
-/** Reduced session schema marker (shared seed fields at top level). */
+/** Session schema marker. Old files may still contain searcher fields; they are ignored. */
 export const SESSION_FORMAT_VERSION = 2;
 
 export interface MapSessionData {
@@ -47,17 +42,6 @@ export interface MapSessionData {
    * 战利品类别筛选（杂项/模板/唱片/陶片）。旧 session 缺省为四类全开。
    */
   lootFilters?: { misc: boolean; template: boolean; disc: boolean; sherd: boolean };
-  /** 每个搜索器当前填写的条件（form + 面板私有状态；不含重复的 seed 字段）。 */
-  searchers?: Record<string, unknown>;
-  /**
-   * 搜索器用的种子来源模式（各页运行时仍可不同；存档只保留一份）。
-   * 旧 session 可能缺省，由 liftSharedSeedFromSearchers 从 searchers 提升。
-   */
-  seedMode?: SeedMode;
-  /** 种子列表正文（小列表内嵌；过大时改存 seedListPath）。 */
-  seedText?: string;
-  /** 种子列表文件绝对路径，或 session:seed-list.txt。 */
-  seedListPath?: string;
   /**
    * 界面主题。写进存档后，下次启动（含换会话打开同一存档）会沿用，
    * 而不是重新跟随系统。旧 session 缺省为 undefined，由调用方决定回退策略。
@@ -81,7 +65,6 @@ export interface MapSessionData {
  * `version` is the program version that wrote the file; `formatVersion` marks the schema.
  */
 export function serializeSession(data: MapSessionData, pretty = false): string {
-  const searchers = stripAllSearcherSeedFields(data.searchers);
   const body: Record<string, unknown> = {
     kind: 'aio-session',
     version: APP_VERSION,
@@ -98,15 +81,9 @@ export function serializeSession(data: MapSessionData, pretty = false): string {
     showLiquidSurface: data.showLiquidSurface === true,
     features: Array.isArray(data.features) ? data.features : [],
     lootFilters: normalizeLootFilters(data.lootFilters),
-    seedMode: data.seedMode === 'list' ? 'list' : 'single',
   };
   const zoom = Number(data.zoom);
   if (Number.isFinite(zoom) && zoom > 0) body.zoom = zoom;
-  const seedText = typeof data.seedText === 'string' ? data.seedText : '';
-  const seedListPath = typeof data.seedListPath === 'string' ? data.seedListPath.trim() : '';
-  if (seedText) body.seedText = seedText;
-  if (seedListPath) body.seedListPath = seedListPath;
-  if (searchers && Object.keys(searchers).length > 0) body.searchers = searchers;
   if (data.theme === 'dark' || data.theme === 'light') body.theme = data.theme;
   if (data.locale === 'zh' || data.locale === 'en') body.locale = data.locale;
   if (data.biomeGroupScheme) body.biomeGroupScheme = data.biomeGroupScheme;
@@ -249,19 +226,6 @@ function normalize(
   const x = Number(data.x);
   const z = Number(data.z);
   const zoom = Number(data.zoom);
-  const searchersRaw =
-    data.searchers && typeof data.searchers === 'object' ? data.searchers : undefined;
-  const lifted = liftSharedSeedFromSearchers(
-    searchersRaw,
-    {
-      seedMode: data.seedMode === 'single' || data.seedMode === 'list' ? data.seedMode : undefined,
-      seedText: typeof data.seedText === 'string' ? data.seedText : undefined,
-      seedListPath: typeof data.seedListPath === 'string' ? data.seedListPath : undefined,
-    },
-    seed,
-  );
-  // Always keep in-memory searchers in reduced form (no per-searcher seed copies).
-  const searchers = stripAllSearcherSeedFields(searchersRaw);
   return {
     kind: 'aio-session',
     version: appVersion || APP_VERSION,
@@ -280,10 +244,6 @@ function normalize(
       ? data.features.filter((item): item is string => typeof item === 'string')
       : [],
     lootFilters: normalizeLootFilters(data.lootFilters),
-    searchers,
-    seedMode: lifted.seedMode,
-    seedText: lifted.seedText,
-    seedListPath: lifted.seedListPath,
     theme: data.theme === 'dark' || data.theme === 'light' ? data.theme : undefined,
     locale: data.locale === 'zh' || data.locale === 'en' ? data.locale : undefined,
     biomeGroupScheme: parseBiomeGroupScheme(data.biomeGroupScheme),

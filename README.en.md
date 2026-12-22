@@ -1,8 +1,8 @@
-# All-In-One Finder
+# Loots Finder
 
 **English** | [简体中文](README.md)
 
-A **set-seed** desktop tool for Minecraft Java Edition 1.18+: browse seed maps and run a variety of structure / terrain searches in a single window, shipped as a Windows executable.
+A **set-seed** desktop tool for Minecraft Java Edition 1.18+: browse seed maps with structure icons, terrain, and loot overlays, shipped as a Windows executable.
 
 ## Features
 
@@ -10,39 +10,16 @@ A **set-seed** desktop tool for Minecraft Java Edition 1.18+: browse seed maps a
 
 - Enter a world seed and game version to browse **Overworld / Nether / End** biome maps
 - Supports Large Biomes, sample Y, coordinate grid, zoom, and pan
-- Overlays common structures and features (toggle by type)
+- Overlays common structures and features (toggle by type), including geodes, swamp huts, trial chambers, and slime chunks
 - Optional "Show terrain": **1:1 only** (one block per pixel) draws the real overworld surface with hill shading over the biome colours; 1:4 and coarser stay on the biome map. Relief, cave/canyon openings and the lava sea are one single toggle (there is no separate caves option, and no contour/boundary lines are drawn)
 - The caves layer uses **loots** worldgen (noise cheese caves + carver canyons/tunnels + aquifer). When the sample cut is air, the map shows the cavity floor below. Lava openings get a translucent orange fill; water and dry openings stay in the mask but are not annotated
 - With a sample Y below 256 (negative values included), solid columns taller than the cut are flattened to the sample height; if the cut is inside a cavity, the cavity floor is shown (painted relief and hovered `Y=` use that display height). Flattened columns keep their biome colour and the lava note is skipped while the sample height is below the lava level
 - Anything whose top solid block is below the lava level (y <= -55) is painted as lava (the vanilla lava sea), so deep voids show up orange; hovering reads `Y=` (topmost solid block, `-64` with a "theoretical" marker when no solid was found) and `lava=-54` for lava-sea columns
 - Jump to coordinates; parse coordinates from `/tp` or `(x, z)` text
-- Optionally draw spawn rings (24 / 128) to help plan AFK spots
 - Export / import sessions
+- Import / export biome colour maps, with optional continentalness or temperature grouping
 
-### Searchers
-
-| Searcher                           | Purpose                                                                                                                                                                                         |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Low-Y Swamp Hut**                | Finds low-Y swamp huts within the given bounds; supports single seed / seed list                                                                                                                |
-| **River**                          | Finds the point with the largest river area inside the spawn ring (24 < distance <= 128); optionally counts dripstone cave area                                                                 |
-| **Low-Y Dripstone Cave**           | Finds areas with low-Y dripstone caves inside the spawn ring (24 < distance <= 128); the sample Y window can be set, and an experimental GPU coarse scan can be enabled manually                |
-| **Large-Pit Low-Y Dripstone Cave** | Finds "large-pit" low-Y dripstone caves for some seeds much faster than the normal search; the sample Y window can be set                                                                       |
-| **Slime Chunks**                   | Finds the AFK point with the largest slime spawning area inside the spawn ring (24 < distance <= 128); optionally converts biomes at y=-63                                                      |
-| **No Slime**                       | Finds the AFK point with the largest non-slime (and optional avoided-biome) area inside the spawn ring                                                                                          |
-| **Double Ocean Monument**          | Finds double ocean monuments (requires 100% of both monuments' area inside the spawn ring)                                                                                                      |
-| **Multi Ocean Monument**           | Finds triple/quadruple ocean monuments; supports single dummy / dual dummy / single gate area bases and shows the matching effective area                                                       |
-| **Fortress Crossroads**            | Finds double/triple/quadruple crossroads in **soul sand valleys** (requires no other biome within a 64-block radius)                                                                            |
-| **Fortress Large Range**           | Finds fortresses whose overall span (long/short edge, height) exceeds the requirements; supports four border-corner modes                                                                       |
-| **Trial Spawner**                  | Finds the AFK point with the most converted spawners inside the statistics window; the window can be circular or square                                                                         |
-| **Budding Amethyst**               | Finds the AFK point with the most budding amethyst and geodes within the player's random-tick range; can optionally use the GPU for coarse screening                                            |
-| **All Flower Farm**                | Finds a site for an all-flower farm in the Overworld; the window must contain flower forest / pale garden / swamp, may optionally include birch and cherry grove, and can show the Nether biome |
-| **Dungeon**                        | Finds confirmed dungeon/mineshaft spawners, with optional multi-cluster AFK mode; results can be drawn as map markers                                                                           |
-
-Supports single seeds or seed lists, thread count, search bounds (square by default or world border), progress, and pause/stop; results are sorted by each searcher's own rules, truncated to the top 1000 entries, and can then be exported.
-
-The Low-Y Dripstone Cave page lets you set the precise sample Y window (default -63..-51, hard span cap 48 layers). Scoring uses the AFK point at Y=-40 as the shell centre: each layer counts every cave/river cell inside the 24..128 shell (no chunk-level culling), then the layers are averaged. Its default river weight is 0.70 and default area ratio 70%; the large-pit page has the same Y window fields and follows the same shell rule (river area is not counted).
-
-Map and structure locating rely on [cubiomes](https://github.com/xpple/cubiomes) (`tools/cubiomes`).
+Map and structure locating rely on [cubiomes](https://github.com/xpple/cubiomes) (`tools/cubiomes`). Trial-chamber layouts, stronghold portals, and loot layers come from `tools/loots`. Clicking a geode or swamp hut shows structure coordinates and the hut orientation box; the search kernels for budding counts and hut average height are no longer used.
 
 ### Loot Layers (`tools/loots`)
 
@@ -100,7 +77,7 @@ Module build instructions, CLI, directory layout, and data generation are docume
 | ------------- | ----------------------------------------------------------------------------------------------- |
 | Desktop shell | Custom Win32 + WebView2 host (system Evergreen runtime)                                         |
 | Frontend      | Vite + TypeScript (hand-written DOM, no React/Vue)                                              |
-| Native engine | C/C++ DLL (cubiomes map and all searchers), stable C ABI + JSON                                 |
+| Native engine | C/C++ DLL (cubiomes map + loots loot/terrain), stable C ABI + JSON                             |
 | Process model | Host + `--engine` child process (anonymous pipes, length-prefixed JSON, single-threaded serial) |
 | Packaging     | NSIS portable (single-file LZMA)                                                                |
 
@@ -111,20 +88,20 @@ Requirements: Node.js (>= 22 recommended), GCC / CMake / Ninja from MSYS2 UCRT64
 Besides Vite and TypeScript, `npm install` also installs the frontend checking tools (ESLint 9 + typescript-eslint 8 + Prettier 3). They are only used while developing/checking the frontend and **do not take part** in the `npm run engine` / `npm run host` / `npm run package` native builds, nor do they affect the size of the shipped exe.
 
 ```powershell
-git submodule update --init
+git submodule update --init tools/cubiomes tools/loots
 npm install
 
 npm run build       # frontend -> dist/
 npm run engine      # C/C++ engine -> native/build-engine/allinone.dll
 npm run host        # host -> native/host/build/aio-host.exe (with icon and version resources)
-npm run package     # assemble stage + NSIS -> release/All-In-One Finder <version>.exe
+npm run package     # assemble stage + NSIS -> release/Loots Finder <version>.exe
 ```
 
 Development and regression:
 
 ```powershell
 npm run dev         # Vite 5173 + host --dev (renderer hot reload)
-npm run regression  # about 30 native cases (incl. the terrain/cave layer protocol), via aio-engine --serve
+npm run regression  # map / loot / terrain protocol cases, via aio-engine --serve
 npm run verify      # release gate: size / version resources / stage manifest / system DLL dependencies / smoke test
 ```
 
@@ -144,11 +121,9 @@ Regression artifacts are written to `test-results/` (git-ignored) instead of the
 
 Notes:
 
-- The portable build is extracted to `%TEMP%` before running; sessions are saved to `%LOCALAPPDATA%\All-In-One Finder\session` first. If that location is not writable, it falls back to `%APPDATA%\All-In-One Finder`, `Documents\All-In-One Finder`, or `%TEMP%\All-In-One Finder`; the WebView2 profile and the trial/geode checkpoints live under the same writable base directory. Set the `AIO_SESSION_BASE` environment variable to force a base directory. A legacy `session/map.json` next to the exe is migrated automatically on first launch.
-- `npm run engine` requires the submodules and only supports MSYS2 UCRT64 (the engine relies on GCC's floating-point behavior and AVX2 optimization).
-- The GPU coarse scan is an optional runtime feature: OpenCL is loaded dynamically from `OpenCL.dll`, so building and packaging need neither an NVIDIA GPU, CUDA, nor an OpenCL SDK. With no usable device the engine falls back to CPU automatically. The cave page's switch is off for a new session and is saved in the session once enabled; the engine's stderr (including the OpenCL device line) goes to `engine.log` in the session directory instead of sharing the JSON pipe.
-- Do not use `--recursive` for the search submodules: their nested `cubiomes/` checkouts must stay uninitialized so the engine compiles only the shared `tools/cubiomes`; otherwise a duplicate or mismatched cubiomes header set is used.
-- The river kernel (DrownedCombinedFinder) keeps the historical path `tools/river`; its contents are now this engine rather than the old RiverFinder JNI. Upstream names the repository `river-native`, but this repository's directory, `.gitmodules` and `native/CMakeLists.txt` all use `tools/river`.
+- The portable build is extracted to `%TEMP%` before running; sessions are saved to `%LOCALAPPDATA%\lootsfinder\session` first. If that location is not writable, it falls back to `%APPDATA%\lootsfinder`, `Documents\lootsfinder`, or `%TEMP%\lootsfinder`; the WebView2 profile lives under the same writable base directory. Set the `AIO_SESSION_BASE` environment variable to force a base directory. This app uses its own `lootsfinder` folder and does not read or write previous All-In-One Finder sessions.
+- `npm run engine` requires `tools/cubiomes` and `tools/loots` and only supports MSYS2 UCRT64 (the engine relies on GCC's floating-point behavior and AVX2 optimization).
+- The engine stderr goes to `engine.log` in the session directory instead of sharing the JSON pipe.
 - The repository root only holds sources and configuration: native build output lives under `native/build*` (ignored), frontend output in `dist/`, packaged output in `release/`.
 - WebView2 requires an Evergreen Runtime from 2021 or later (`ICoreWebView2_3`); if it is missing, a dialog prompts you to install it.
 
@@ -169,23 +144,8 @@ The full terms are in [LICENSE](LICENSE) in the repository root, or at <https://
 
 ## Acknowledgements
 
-Thanks to everyone who contributed; without your contributions this finder would not exist.
+Thanks to everyone who contributed; without your contributions this program would not exist.
 
 - UI author: SunnySlopes, with design inspired by SlimeFinderGUI, author: Bot_City
 - Map display: <https://github.com/xpple/cubiomes>, authors: Cubitect, xpple
-- Low-Y Swamp Hut: <https://github.com/M33Galaxy/LowYSwampHutFinderBase>, authors: M33_Galaxy, SunnySlopes
-- River: <https://github.com/SunnySlopes/DrownedCombinedFinder>, author: qk-yiyihehe
-  (river kernel derived from <https://github.com/Melationin/RiverFinder>, author: Ruo_Mo)
-- Low-Y Dripstone Cave and Large-Pit Low-Y Dripstone Cave: <https://github.com/SunnySlopes/LowYDripstoneCaveFinderBase>, author: SunnySlopes
-- Slime Chunks: <https://github.com/CITYWIDESIGN/SlimeRadar>,
-  <https://github.com/CITYWIDESIGN/SlimeOptimizer>, author: Bot_City
-- No Slime: <https://github.com/SunnySlopes/NoSlimeFinderBase>, author: SunnySlopes
-- Double Ocean Monument: <https://github.com/SunnySlopes/doubleMonumentFinderBase>, author: SunnySlopes
-- Multi Ocean Monument: <https://github.com/SunnySlopes/DoubleMonumentForFixedSeed>, authors: Whisperlyric, SunnySlopes
-- Fortress Crossroads and Fortress Large Range: <https://github.com/SunnySlopes/FortressFinderBase>, author: SunnySlopes
-- Trial Spawner: <https://github.com/SunnySlopes/trial-spawner-native>, author: qk-yiyihehe
-- Budding Amethyst: <https://github.com/SunnySlopes/geode-native>, author: qk-yiyihehe
-- All Flower Farm: <https://github.com/SunnySlopes/FlowerFinderBase>, author: SunnySlopes
-- Dungeon: <https://github.com/SunnySlopes/DungeonFinder>, author: SunnySlopes
 - Loot layers: <https://github.com/SunnySlopes/LootsFinder>, author: SunnySlopes
-- The Low-Y Dripstone Cave Searcher and the All Flower Farm Searcher also thank M33_Galaxy for guidance

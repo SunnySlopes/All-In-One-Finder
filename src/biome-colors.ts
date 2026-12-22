@@ -3,7 +3,6 @@ import { ask, escapeText, showNotice } from './dialog';
 import { applyI18n, biomeLabel, onLocale, t } from './i18n';
 import type { MapView } from './map';
 import { call } from './native';
-import { packSharedSeedForSession } from './search-seeds';
 import {
   isSessionFromNewerApp,
   parseSessionFile,
@@ -519,14 +518,6 @@ export class BiomeColorPanel {
 
   async exportSession(): Promise<void> {
     const snapshot = this.map.exportSnapshot();
-    const packed = await packSharedSeedForSession({
-      seedMode: snapshot.seedMode === 'list' ? 'list' : 'single',
-      seedText: snapshot.seedText || '',
-      seedListPath: snapshot.seedListPath || '',
-    });
-    snapshot.seedMode = packed.seedMode;
-    snapshot.seedText = packed.seedText || undefined;
-    snapshot.seedListPath = packed.seedListPath || undefined;
     const text = serializeSession(snapshot, true);
     const ok = await window.aio.saveFile('map.json', text, 'session');
     if (!ok) showNotice(t('common.error.save-failed'));

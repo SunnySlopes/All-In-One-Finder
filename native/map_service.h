@@ -258,19 +258,3 @@ std::vector<PlacedFeature> featuresInView(int mc, uint64_t seed, int dim, uint32
                                           const std::vector<int> &types);
 
 bool fortressBounds(int mc, uint64_t seed, int blockX, int blockZ, FortressBounds &out);
-
-/** Click-time swamp-hut footprint average Y + real biome gate (lysh_eval_hut). */
-struct SwampHutHeightInfo {
-    int x = 0;
-    int z = 0;
-    int y = 0;              /* avg_y = sum(h)/63 */
-    bool canGenerate = false; /* biome_ok */
-};
-
-/**
- * Evaluate one swamp hut with the low-Y lysh kernel.
- * Returns false when mc < 1.18 or lysh init/eval is unavailable; caller should
- * silently keep the map's original (no-Y) behaviour.
- */
-bool swampHutHeight(int mc, uint64_t seed, bool largeBiomes, int blockX, int blockZ,
-                    SwampHutHeightInfo &out);

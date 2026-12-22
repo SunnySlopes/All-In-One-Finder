@@ -30,15 +30,6 @@
 #include <thread>
 #include <unordered_map>
 
-// Click-time hut height/biome gate (lysh). Relative includes keep lysh headers
-// out of the global include path (same pattern as witch_host). Footprint
-// orientation uses cubiomes RNG only — see swampHutDir below.
-extern "C" {
-#include "../tools/lowyswamphut/src/eval.h"
-}
-
-#include <climits>
-
 // loots stores Minecraft version ids as plain integers (it has no cubiomes
 // headers). Assert them against cubiomes' enum here so a cubiomes update that
 // renumbers versions fails the build instead of silently mis-tiering.
@@ -1362,46 +1353,5 @@ bool fortressBounds(int mc, uint64_t seed, int blockX, int blockZ, FortressBound
         out.large.maxY = std::max(out.large.maxY, box.maxY);
         out.large.maxZ = std::max(out.large.maxZ, box.maxZ);
     }
-    return true;
-}
-
-bool swampHutHeight(int mc, uint64_t seed, bool largeBiomes, int blockX, int blockZ,
-                    SwampHutHeightInfo &out)
-{
-    out = {};
-    out.x = blockX;
-    out.z = blockZ;
-    // lysh only covers 1.18+ overworld terrain semantics (same floor as the searcher).
-    if (mc < MC_1_18) return false;
-
-    lysh_phase1_opts opts;
-    std::memset(&opts, 0, sizeof(opts));
-    // Align with witch_host version groups: 1.18.x / pre-26.2 / 26.2+.
-    opts.mc_1_18_2 = (mc <= MC_1_18_2) ? 1 : 0;
-    opts.pre_26_2 = (mc < MC_26_2) ? 1 : 0;
-    opts.single_biome = 0;
-    opts.large_biomes = largeBiomes ? 1 : 0;
-
-    lysh_search_ctx *ctx =
-        static_cast<lysh_search_ctx *>(std::calloc(1, sizeof(lysh_search_ctx)));
-    if (!ctx) return false;
-
-    // max_height is unused by the 63-column avg path; 0 matches a no-gate probe.
-    lysh_search_ctx_init(ctx, seed, &opts, 0);
-    if (!ctx->inited) {
-        lysh_search_ctx_free(ctx);
-        std::free(ctx);
-        return false;
-    }
-
-    // INT_MAX: report avg_y without the low-Y search threshold.
-    const lysh_hut_result result = lysh_eval_hut(ctx, blockX, blockZ, INT_MAX);
-    out.x = result.hut_x;
-    out.z = result.hut_z;
-    out.y = result.avg_y;
-    out.canGenerate = result.biome_ok != 0;
-
-    lysh_search_ctx_free(ctx);
-    std::free(ctx);
     return true;
 }
