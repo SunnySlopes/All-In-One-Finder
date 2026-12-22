@@ -123,6 +123,8 @@ GeodeStatus geodePoll();
 
 /** One geode structure icon's in-model budding-amethyst counts. */
 struct GeodeChunkSummary {
+    /** False when generation failed or the geode engine is unavailable. */
+    bool ok = true;
     bool exists = false;
     /** 该晶洞的全部母岩（最大口径）。 */
     int budding = 0;

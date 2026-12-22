@@ -746,15 +746,23 @@ GeodeStatus geodePoll()
 GeodeChunkSummary geodeChunkSummary(const std::string &version, int64_t seed, int x, int z)
 {
     GeodeChunkSummary out;
-    geode::Options options;
-    geode::set_version(options, version);
-    options.seed = static_cast<uint64_t>(seed);
-    options.seed_text = std::to_string(seed);
-    const geode::ChunkBuddingBounds bounds =
-        geode::chunk_budding_bounds(options, geode::floor_div(x, 16), geode::floor_div(z, 16));
-    out.exists = bounds.exists;
-    out.budding = bounds.max;
-    out.buddingRealistic = bounds.realistic;
-    out.buddingLower = bounds.lower;
+    try {
+        geode::Options options;
+        geode::set_version(options, version);
+        options.seed = static_cast<uint64_t>(seed);
+        options.seed_text = std::to_string(seed);
+        const geode::ChunkBuddingBounds bounds =
+            geode::chunk_budding_bounds(options, geode::floor_div(x, 16), geode::floor_div(z, 16));
+        out.exists = bounds.exists;
+        out.budding = bounds.max;
+        out.buddingRealistic = bounds.realistic;
+        out.buddingLower = bounds.lower;
+    } catch (...) {
+        // Map card: hide budding counts when the geode engine rejects the request
+        // or generation throws. Callers treat ok=false as "do not display".
+        out = {};
+        out.ok = false;
+        out.exists = false;
+    }
     return out;
 }

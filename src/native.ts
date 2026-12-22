@@ -399,6 +399,8 @@ export interface TrialStatus {  running: boolean;
 }
 
 export interface GeodeChunkInfo {
+  /** False when the geode engine is missing or generation failed. */
+  ok?: boolean;
   exists: boolean;
   /** 该晶洞的全部母岩（最大口径）。 */
   budding: number;

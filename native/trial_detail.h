@@ -64,8 +64,9 @@ int trialGenerationForMc(int mc);
 /**
  * Generate host-room frames and cage positions for the requested chambers.
  *
- * The layout engine and the per-chunk results are cached on (generation, seed);
- * callers may ask for the same chamber repeatedly (pan/zoom) without paying the
- * ~0.6 ms layout cost again. Unknown/unsupported versions return an empty list.
+ * Layout, outer bounds, host-room frames, and cage positions come from loots.
+ * Per-chunk results are cached on (mc, seed); callers may ask for the same
+ * chamber repeatedly (pan/zoom) without paying the layout cost again.
+ * Unknown/unsupported versions return an empty list.
  */
 std::vector<TrialChamberInfo> trialChambers(int mc, uint64_t seed, const std::vector<std::pair<int, int> > &chambers);

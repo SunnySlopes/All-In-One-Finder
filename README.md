@@ -89,7 +89,7 @@
 - 古迹废墟使用版本化 `WORLD_SURFACE_WG` 高度和 RuleProcessor/CappedProcessor/AppendLoot 链；1.20.1/1.21.10/1.21.11 的真实 jar 对照样本在 1.20.1–26.2 上逐考古方块、表、seed 和纹饰结果一致。前哨站使用同一份数据和版本化高度、`outpost_rot` 存活判定，piece、箱子、seed 和悦灵笼数量与 jar 对照样本一致。
 - 下界要塞在正确起始坐标下 cubiomes 的 X/Z piece 图与 26.3 一致；loots 已补上 `moveInsideHeights` 的 Y 修正，并按 Java 的转弯走廊局部坐标重算箱子。`16080,24544` 和 `15360,26640` 的箱子坐标、Y、lootSeed 与 26.3 oracle 一致。1.20+ 共用该 Y/箱子模拟路径；1.16/1.17 不应用 1.18+ 的 Y 整体偏移。已用 1.20.1/1.21.5/1.21.11 源码核对，前哨站与堡垒遗迹的 placement 数据在 1.20.1–26.4 未变化。
 - 海底遗迹嗅探兽蛋/可疑沙使用 loots 共享的 1.20.1–26.4 模板、箱子表和处理器数据；暖水可疑沙坐标与 26.3 oracle 一致，1.20+ 使用对应版本地形。地形更新和结构重叠仍可能影响最终世界状态。
-- 试炼密室陶罐使用 loots 的独立 layout + post-process RNG 复算；seed 0、结构 `-800,-1008` 的 47 个陶罐坐标/模板/loot seed 与 26.3 服务端完全一致。
+- 试炼密室的外框、笼子坐标和陶罐都由 loots 的独立 layout 提供；26.3+ 使用对应 climate。陶罐另做 post-process RNG 复算。seed 0、结构 `-800,-1008` 的 47 个陶罐坐标/模板/loot seed 与 26.3 服务端完全一致。
 - **废弃矿井**：已把 geode 的 1:1 矿井生成器搬进 loots（`src/mineshaft/mineshaft_gen.*`），piece 图/方向/section/真实 `dy` 与 26.3 服务端一致；箱子回放按 26.3 `MineShaftCorridor.postProcess` 逐条复刻方块状态与 RNG（`src/mineshaft/block_view.h`），并实现 structure set 的普通/恶地变体选择与各自的 post-process index。seed 0 的 7 座固定样本（含恶地、真正的 mesa、液体跳过、蜘蛛走廊、铁轨）共 33 个箱子坐标与 loot seed 全部与 26.3 oracle 一致；1.18.2–1.21.10 各版本 jar 的矿井 piece/post-process 代码已逐版本反编译对拍，与 1.21.11 逻辑一致，因此 **1.18.2–26.4 全版本都不再标“近似”**。26.4 的矿井生物群系标签新增 `ice_caves`。step 1–3 的 feature（怪物房等）会跨区块写入方块，vanilla 结果因此依赖区块生成顺序；与怪物房重叠的少数矿井仍可能差 1–2 个箱子，详见 `docs/loot-layers-integration-status.md` §6。
 
 模块的构建方式、CLI、目录结构和数据生成说明见 [tools/loots/README.zh-CN.md](tools/loots/README.zh-CN.md)。

@@ -1,11 +1,11 @@
 /*
  * MC 26.3 climate/noise compatibility layer.
  *
- * Derived from the GPL-3.0-only extensions in
- * tools/geode/third_party/cubiomes (qk-yiyihehe/cubiomes @ ea575d8), which in
- * turn is based on xpple/cubiomes @ aee7423. Only the 26.3-only code paths are
- * reproduced here so the shared cubiomes implementation can keep serving
- * 1.18-26.2 unchanged.
+ * Derived from the GPL-3.0-only extensions in the qk-yiyihehe/cubiomes
+ * snapshot @ ea575d8, which in turn is based on xpple/cubiomes @ aee7423.
+ * Only the 26.3-only code paths are reproduced here so the shared cubiomes
+ * implementation can keep serving 1.18-26.2 unchanged. The climate spline
+ * lives in native/tables/spline263.h.
  */
 
 #include "cubiomes263_compat.h"

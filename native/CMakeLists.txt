@@ -10,10 +10,9 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(CUBI "${CMAKE_SOURCE_DIR}/../tools/cubiomes")
-# geode/trial 的上游 26.3 支持依赖 qk-yiyihehe/cubiomes 的补丁（float Perlin、
-# CLIMATE263 样条与 biome climate 接口）。这里只借用它的 26.3 专用接口与
-# 头文件，基线 cubiomes 实现仍来自共享子模块，从而在整个 allinone DSO 中
-# 只保留一份 cubiomes 符号，且 1.18–26.2 的结果保持不变。
+# 搜索器（geode / trial / dungeon）的 26.3 路径仍使用 qk-yiyihehe/cubiomes
+# 补丁头。地图用的 cubiomes_objs 只编共享 tools/cubiomes，26.3 气候样条
+# 由 native/tables/spline263.h 提供，不读取 geode 子模块。
 set(CUBI263 "${CMAKE_SOURCE_DIR}/../tools/geode/third_party/cubiomes")
 set(LOWY "${CMAKE_SOURCE_DIR}/../tools/dripstonecave")
 set(SLIME "${CMAKE_SOURCE_DIR}/../tools/slime")
@@ -84,9 +83,9 @@ set(CUBI_SOURCES "")
 foreach(src ${CUBI_ROOT_SOURCES})
   list(APPEND CUBI_SOURCES "${CUBI}/${src}")
 endforeach()
-# 26.3 需要的 float Perlin / climate 接口只在补丁版里存在。这里不编译整份
-# 补丁版 biomenoise.c（那会改变 1.18–26.2 的既有结果），而是把 26.3 分支
-# 单独放进 cubiomes263_compat.c，旧版本继续使用共享子模块的基线实现。
+# 26.3 需要的 float Perlin / climate 接口单独放进 cubiomes263_compat.c，
+# 样条表使用 native/tables/spline263.h。地图群系生成继续走共享子模块的
+# biomenoise.c；1.18–26.2 的结果保持不变。
 list(APPEND CUBI_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/cubiomes263_compat.c")
 # Explicit feature TUs only (no GLOB): AIO never compiles loot/** (~1.5 MB, no
 # callers) and never compiles ore.c (no ore overlay; ore.h stays as a header-only
@@ -104,7 +103,8 @@ list(APPEND CUBI_SOURCES ${CUBI_FEATURES})
 
 add_library(cubiomes_objs OBJECT ${CUBI_SOURCES})
 set_target_properties(cubiomes_objs PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_include_directories(cubiomes_objs PUBLIC "${CUBI263}" "${CUBI}")
+target_include_directories(cubiomes_objs PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_include_directories(cubiomes_objs PUBLIC "${CUBI}")
 target_compile_options(cubiomes_objs PRIVATE
   -O3 -DNDEBUG -fwrapv -fno-semantic-interposition -mpopcnt
   -ffp-contract=off -fno-lto

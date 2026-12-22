@@ -1150,7 +1150,7 @@ Napi::Value TrialStop(const Napi::CallbackInfo &info)
     return info.Env().Undefined();
 }
 
-/** Per-chamber host-room frames + cage positions for the map's trial overlay. */
+/** Per-chamber host-room frames + cage positions from loots for the map overlay. */
 Napi::Value TrialChambers(const Napi::CallbackInfo &info)
 {
     Napi::Env env = info.Env();
@@ -1417,8 +1417,16 @@ Napi::Value GeodeChunk(const Napi::CallbackInfo &info)
     const int64_t seed = readSeed(args.Get("seed"), true);
     const int x = args.Get("x").As<Napi::Number>().Int32Value();
     const int z = args.Get("z").As<Napi::Number>().Int32Value();
-    const GeodeChunkSummary summary = geodeChunkSummary(version, seed, x, z);
+    GeodeChunkSummary summary;
+    try {
+        summary = geodeChunkSummary(version, seed, x, z);
+    } catch (...) {
+        summary = {};
+        summary.ok = false;
+        summary.exists = false;
+    }
     Napi::Object out = Napi::Object::New(env);
+    out.Set("ok", summary.ok);
     out.Set("exists", summary.exists);
     out.Set("budding", summary.budding);
     out.Set("buddingRealistic", summary.buddingRealistic);

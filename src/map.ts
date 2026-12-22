@@ -1872,8 +1872,8 @@ export class MapView {
       })
         .then((info) => {
           if (token !== this.selectGen || this.selected !== selected) return;
-          if (!info || !info.exists) {
-            // Silent: leave the geode icon without budding counts.
+          if (!info || !this.geodeCountsAvailable(info)) {
+            // Submodule missing, engine error, or incomplete payload: hide counts.
             selected.geode = undefined;
             selected.details = 'none';
             this.renderSelectedInfo();
@@ -2139,16 +2139,28 @@ export class MapView {
         }
       }
     } else if (selected.key === 'geode' && selected.geode?.state === 'ready') {
-      // 三个口径：最大（全部母岩）/ 常见下限（同批加载会落地的）/ 下限（必然落地的）。
-      rows.push(
-        `<div>${escapeText(
-          t('common.map.geodeBuddingBounds', {
-            max: selected.geode.budding ?? 0,
-            realistic: selected.geode.buddingRealistic ?? 0,
-            lower: selected.geode.buddingLower ?? 0,
-          }),
-        )}</div>`,
-      );
+      const max = selected.geode.budding;
+      const realistic = selected.geode.buddingRealistic;
+      const lower = selected.geode.buddingLower;
+      if (
+        typeof max === 'number' &&
+        typeof realistic === 'number' &&
+        typeof lower === 'number' &&
+        Number.isFinite(max) &&
+        Number.isFinite(realistic) &&
+        Number.isFinite(lower)
+      ) {
+        // 三个口径：最大（全部母岩）/ 常见下限（同批加载会落地的）/ 下限（必然落地的）。
+        rows.push(
+          `<div>${escapeText(
+            t('common.map.geodeBuddingBounds', {
+              max,
+              realistic,
+              lower,
+            }),
+          )}</div>`,
+        );
+      }
     } else if (selected.key === 'stronghold') {
       // Y is exact: the backend reproduces vanilla's moveBelowSeaLevel, which
       // depends only on constant sea level / min Y plus the layout RNG state.
@@ -2444,6 +2456,16 @@ export class MapView {
 
   private trialKey(x: number, z: number): string {
     return `${x}|${z}`;
+  }
+
+  /** Show budding counts only when the geode engine returned a complete success payload. */
+  private geodeCountsAvailable(info: GeodeChunkInfo): boolean {
+    if (info.ok === false || !info.exists) return false;
+    return (
+      Number.isFinite(info.budding) &&
+      Number.isFinite(info.buddingRealistic) &&
+      Number.isFinite(info.buddingLower)
+    );
   }
 
   /**

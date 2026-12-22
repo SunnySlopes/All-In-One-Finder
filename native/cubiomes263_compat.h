@@ -3,10 +3,9 @@
 /*
  * 26.3-only cubiomes entry points.
  *
- * tools/geode/third_party/cubiomes is a patched cubiomes fork that geode and
- * trial use for MC 26.3 (float Perlin noise and the serialized climate spline).
  * The shared tools/cubiomes submodule is kept as the single implementation for
- * 1.18-26.2, so only these 26.3-only functions are provided by the host.
+ * 1.18-26.2. These 26.3-only functions are provided by the host so geode,
+ * trial, dungeon and loots can share the same climate calls.
  */
 
 #include <stdint.h>
