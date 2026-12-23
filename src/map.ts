@@ -274,18 +274,22 @@ const TRIAL_CAGE_SLOW = '#5aa9ff';
 const BIOME_POLL_MS = 30;
 const TRIAL_CAGE_EDGE = 'rgba(20, 20, 20, 0.8)';
 /**
- * Stronghold End portals. The 3x3 end_portal area is always drawn (no zoom
- * threshold) so a portal is visible wherever its stronghold icon is; only the
- * leader line has a threshold, and that one is a pixel distance so it doubles
- * as the "portal overlaps the icon" test.
+ * Stronghold End portals. The 3x3 end_portal area is always highlighted (no
+ * zoom threshold) and is overlaid with the End portal icon at every zoom level,
+ * including the closest one where the 3x3 footprint is several hundred pixels
+ * wide. Only the leader line has a threshold, and that one is a world distance
+ * so it doubles as the "portal overlaps the icon" test.
  */
 const STRONGHOLD_PORTAL_MIN_PX = 3;
 const STRONGHOLD_PORTAL_FILL = 'rgba(122, 229, 180, 0.55)';
 /**
- * 缩放过小时 3×3 的绿框不到最小像素、无法辨认，改用这个图标代替，
- * 尺寸取要塞标记（ICON_SIZE）的一半。
+ * 末地传送门标记图标。缩放过小（3×3 不到最小像素）时单独绘制，尺寸取要塞
+ * 标记（ICON_SIZE）的一半；正常/放大时作为 3×3 半透明底色的中心图标绘制，
+ * 尺寸随传送门占地增大（不小于半图标，最大 64px），放大到最大时仍清晰可辨。
  */
 const END_PORTAL_ICON = 'end_portal_frame_top';
+/** 图标最大显示边长：16px 贴图 ×4，放大到 1:1 及以上时仍然醒目。 */
+const END_PORTAL_ICON_MAX_PX = 64;
 /**
  * Leader line is suppressed only when the portal genuinely sits on top of the
  * stronghold icon. That is a *world* distance test, not a pixel test: at 1:16 a
@@ -295,7 +299,18 @@ const END_PORTAL_ICON = 'end_portal_frame_top';
 const STRONGHOLD_LEADER_MIN_BLOCKS = 4;
 const STRONGHOLD_LEADER_STROKE = 'rgba(122, 229, 180, 0.45)';
 const STRONGHOLD_DETAIL_BATCH = 8;
-const STRONGHOLD_DETAIL_MARGIN = 128;
+/**
+ * Portal rooms can sit well over a hundred blocks away from the start-stair
+ * icon. The margin is measured around the viewport, so at deep zoom the start
+ * icon must still fall inside it for the nearby portal to get its detail row.
+ */
+const STRONGHOLD_DETAIL_MARGIN = 384;
+/**
+ * At deep zoom the viewport is only a few blocks wide while the start icon is
+ * dozens of blocks away. Ask for nearby stronghold starts explicitly, otherwise
+ * the portal would vanish as soon as its start icon leaves the screen.
+ */
+const STRONGHOLD_NEARBY_MARGIN = 512;
 const STRONGHOLD_DETAIL_DEBOUNCE = 150;
 const STRONGHOLD_DETAIL_CACHE = 200;
 const STRONGHOLD_PORTAL_HIT_PX = 7;
@@ -1373,14 +1388,31 @@ export class MapView {
 
   private onZoomChanged(): void {
     const next = this.activeScale();
-    // Drop stale coarse tiles when entering a finer scale so the view isn't stuck on blurry upscales.
-    if (next < this.lastActiveScale) {
+    const previous = this.lastActiveScale;
+    if (next < previous) {
+      // Zooming in: the old active level is exactly the new level's underlay
+      // (scale * 4). Keep it so the view stays covered while the finer tiles
+      // arrive instead of dropping it and going blank. Only levels coarser
+      // than that underlay are stale.
+      const keepUnderlay = next * 4;
       for (const key of [...this.tiles.keys()]) {
         const parts = key.split('|');
         const scale = Number(parts[parts.length - 3]);
-        if (Number.isFinite(scale) && scale > next) this.tiles.delete(key);
+        if (Number.isFinite(scale) && scale > next && scale !== previous && scale !== keepUnderlay) {
+          this.tiles.delete(key);
+        }
       }
-      this.pending.clear();
+      for (const [key, job] of [...this.pending]) {
+        if (job.scale !== previous && job.scale !== keepUnderlay && job.scale !== next) {
+          this.pending.delete(key);
+        }
+      }
+    } else if (next > previous) {
+      // Zooming out: queued jobs for the old, finer level are no longer drawn.
+      // Their slots are better spent on the new active level and its underlay.
+      for (const [key, job] of [...this.pending]) {
+        if (job.scale < next) this.pending.delete(key);
+      }
     }
     this.lastActiveScale = next;
     this.trialHover = null;
@@ -1946,6 +1978,19 @@ export class MapView {
     return levels[level];
   }
 
+  /**
+   * Coarser level painted underneath the active one as a quick-loading
+   * fallback. It is preloaded while a finer level is active, so crossing a
+   * zoom boundary (e.g. 1:32 -> 1:64, scale 16 -> 64) shows tiles that are
+   * already cached instead of an empty canvas. 0 means there is no underlay.
+   */
+  private underlayScaleFor(scale: number): number {
+    if (scale === 1) {
+      return TILE_CELLS * 4 * this.pixelsPerBlock <= MAX_TILE_DRAW_PX ? 4 : 0;
+    }
+    return scale < 1024 ? scale * 4 : 0;
+  }
+
   private schedule(clear = false): void {
     if (clear) {
       this.tiles.clear();
@@ -2225,7 +2270,12 @@ export class MapView {
 
   private strongholdViewport(): { x0: number; z0: number; x1: number; z1: number } {
     const view = this.viewBounds();
-    const pad = STRONGHOLD_DETAIL_MARGIN;
+    // Deep zoom can put a nearby start outside the detail pad even after the
+    // nearby structures() query brought it into `placed`. Match that query.
+    const pad =
+      view.x1 - view.x0 < STRONGHOLD_NEARBY_MARGIN * 2
+        ? Math.max(STRONGHOLD_DETAIL_MARGIN, STRONGHOLD_NEARBY_MARGIN)
+        : STRONGHOLD_DETAIL_MARGIN;
     return { x0: view.x0 - pad, z0: view.z0 - pad, x1: view.x1 + pad, z1: view.z1 + pad };
   }
 
@@ -2327,9 +2377,20 @@ export class MapView {
     const out: Placed[] = [];
     for (const item of this.placed) {
       if (item.type !== this.strongholdTypeId) continue;
-      if (item.x < view.x0 || item.x > view.x1 || item.z < view.z0 || item.z > view.z1) continue;
       const detail = this.strongholdDetailAt(item.x, item.z);
-      if (!detail || !detail.ok || !detail.frame) continue;
+      const frame = detail?.frame;
+      if (!detail || !detail.ok || !frame) continue;
+      // Cull by the portal, not by the start icon: at the closest zoom levels
+      // the icon is dozens of blocks away and already outside the viewport,
+      // while the portal (and its icon marker) is still on screen.
+      if (
+        frame.maxX + 1 <= view.x0 ||
+        frame.minX >= view.x1 ||
+        frame.maxZ + 1 <= view.z0 ||
+        frame.minZ >= view.z1
+      ) {
+        continue;
+      }
       out.push(item);
     }
     return out;
@@ -2736,11 +2797,16 @@ export class MapView {
 
   /** Drop off-screen pending jobs only (does not touch the tile cache). */
   private prunePendingOnly(): void {
-    const view = this.expandedViewBounds(PENDING_MARGIN_TILES);
+    const active = this.activeScale();
     for (const [key, job] of this.pending) {
       const span = TILE_CELLS * job.scale;
       const x = job.x * job.scale;
       const z = job.z * job.scale;
+      // The pad has to be measured in the job's own tile size. An underlay
+      // tile is up to 4x coarser than the active level, so the active-level
+      // pad would discard its outer row/column even though paintLevel asked
+      // for it as the cushion that makes the next zoom-out seamless.
+      const view = this.expandedViewBounds(PENDING_MARGIN_TILES, Math.max(active, job.scale));
       if (x + span <= view.x0 || x >= view.x1 || z + span <= view.z0 || z >= view.z1) {
         this.pending.delete(key);
       }
@@ -2753,9 +2819,9 @@ export class MapView {
     this.evictTiles();
   }
 
-  private expandedViewBounds(marginTiles: number) {
+  private expandedViewBounds(marginTiles: number, scale = this.activeScale()) {
     const view = this.viewBounds();
-    const span = TILE_CELLS * this.activeScale();
+    const span = TILE_CELLS * scale;
     const pad = span * Math.max(0, marginTiles);
     return { x0: view.x0 - pad, z0: view.z0 - pad, x1: view.x1 + pad, z1: view.z1 + pad };
   }
@@ -2771,9 +2837,12 @@ export class MapView {
       while (this.pending.size && this.version.value) {
         this.prunePendingOnly();
         if (!this.pending.size) break;
-        // Prefer the active scale/layer, then tiles closest to the view center.
+        // Load coarse underlay first: a handful of large tiles covers the whole
+        // viewport quickly, so zooming out never exposes the bare background
+        // while the active level loads. Then the active level, then leftovers.
         const preferScale = this.activeScale();
         const preferLayer = this.terrainLayerFor(preferScale);
+        const underlayScale = this.underlayScaleFor(preferScale);
         const view = this.viewBounds();
         const midX = (view.x0 + view.x1) / 2;
         const midZ = (view.z0 + view.z1) / 2;
@@ -2781,7 +2850,14 @@ export class MapView {
           const bx = job.x * job.scale + (TILE_CELLS * job.scale) / 2;
           const bz = job.z * job.scale + (TILE_CELLS * job.scale) / 2;
           const dist = Math.abs(bx - midX) + Math.abs(bz - midZ);
-          const scaleRank = job.scale === preferScale ? 0 : job.scale < preferScale ? 1 : 2;
+          const scaleRank =
+            underlayScale > 0 && job.scale === underlayScale
+              ? 0
+              : job.scale === preferScale
+                ? 1
+                : job.scale < preferScale
+                  ? 2
+                  : 3;
           const layerRank = job.layer === preferLayer ? 0 : 1;
           return { key, job, dist, scaleRank, layerRank };
         });
@@ -2934,7 +3010,11 @@ export class MapView {
 
   private evictTiles(keep?: string): void {
     const limit = this.tileCacheLimit();
-    const keepView = this.expandedViewBounds(PENDING_MARGIN_TILES + 1);
+    const active = this.activeScale();
+    const underlay = this.underlayScaleFor(active);
+    // The visible cushion is measured against the coarsest level painted, so
+    // the preloaded underlay rows just outside the viewport are not dropped.
+    const keepView = this.expandedViewBounds(PENDING_MARGIN_TILES + 1, Math.max(active, underlay));
     // Always drop canvases that are no longer near the viewport.
     for (const cached of [...this.tiles.keys()]) {
       if (cached === keep) continue;
@@ -2942,7 +3022,11 @@ export class MapView {
       this.tiles.delete(cached);
     }
     if (this.tiles.size <= limit) return;
-    // If still over budget, drop farthest visible tiles (keep `keep` and nearest).
+    // If still over budget, drop tiles that are not part of the active level or
+    // its underlay first (finer leftovers are never drawn after a zoom-out),
+    // then the farthest visible ones. Without this, stale fine tiles from the
+    // previous zoom could evict the coarse tiles needed right now, and every
+    // reload would evict another one — visible as blinking tiles.
     const view = this.viewBounds();
     const midX = (view.x0 + view.x1) / 2;
     const midZ = (view.z0 + view.z1) / 2;
@@ -2955,9 +3039,10 @@ export class MapView {
         const scale = Number(parts.pop());
         const span = TILE_CELLS * scale;
         const dist = Math.abs(x + span / 2 - midX) + Math.abs(z + span / 2 - midZ);
-        return { key, dist };
+        const tier = scale === active || scale === underlay ? 2 : scale < active ? 0 : 1;
+        return { key, dist, tier };
       })
-      .sort((a, b) => b.dist - a.dist);
+      .sort((a, b) => a.tier - b.tier || b.dist - a.dist);
     for (const item of ranked) {
       if (this.tiles.size <= limit) break;
       this.tiles.delete(item.key);
@@ -3002,16 +3087,47 @@ export class MapView {
     }
     const token = ++this.featureGen;
     try {
-      const placed = await call<Placed[]>('structures', {
-        ...state,
-        x0: Math.round(view.x0),
-        z0: Math.round(view.z0),
-        x1: Math.round(view.x1),
-        z1: Math.round(view.z1),
-        types,
-      });
+      // The native query is clipped to its bounds. When the viewport is tiny
+      // (deep zoom), a stronghold's start icon can be outside it even though
+      // the portal room is on screen, so ask for nearby starts separately.
+      const wantNearbyStrongholds =
+        this.strongholdTypeId >= 0 &&
+        types.includes(this.strongholdTypeId) &&
+        view.x1 - view.x0 < STRONGHOLD_NEARBY_MARGIN * 2;
+      const nearbyRequest: Promise<Placed[]> = wantNearbyStrongholds
+        ? call<Placed[]>('structures', {
+            ...state,
+            x0: Math.round(view.x0 - STRONGHOLD_NEARBY_MARGIN),
+            z0: Math.round(view.z0 - STRONGHOLD_NEARBY_MARGIN),
+            x1: Math.round(view.x1 + STRONGHOLD_NEARBY_MARGIN),
+            z1: Math.round(view.z1 + STRONGHOLD_NEARBY_MARGIN),
+            types: [this.strongholdTypeId],
+          }).catch(() => [] as Placed[])
+        : Promise.resolve([] as Placed[]);
+      const [placed, nearbyStrongholds] = await Promise.all([
+        call<Placed[]>('structures', {
+          ...state,
+          x0: Math.round(view.x0),
+          z0: Math.round(view.z0),
+          x1: Math.round(view.x1),
+          z1: Math.round(view.z1),
+          types,
+        }),
+        nearbyRequest,
+      ]);
       if (token !== this.featureGen) return;
-      this.placed = placed;
+      const merged = placed.slice();
+      const seen = new Set(
+        merged.filter((item) => item.type === this.strongholdTypeId).map((item) => `${item.x}|${item.z}`),
+      );
+      for (const item of nearbyStrongholds) {
+        if (item.type !== this.strongholdTypeId) continue;
+        const key = `${item.x}|${item.z}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push(item);
+      }
+      this.placed = merged;
       this.queueTrialDetails();
       this.queueStrongholdDetails();
       void this.refreshLootChests();
@@ -3945,6 +4061,9 @@ export class MapView {
       if (bx * bx + bz * bz < STRONGHOLD_LEADER_MIN_BLOCKS * STRONGHOLD_LEADER_MIN_BLOCKS) continue;
       const from = this.worldToScreen(item.x + 0.5, item.z + 0.5);
       const to = this.worldToScreen(detail.portalX + 0.5, detail.portalZ + 0.5);
+      // At deep zoom the start icon itself leaves the viewport while the
+      // portal is still on screen; there is nothing to connect from then.
+      if (from.x < 0 || from.y < 0 || from.x > this.canvas.width || from.y > this.canvas.height) continue;
       // Both endpoints off the same screen edge: skip.
       if (
         (from.x < 0 && to.x < 0) || (from.x > this.canvas.width && to.x > this.canvas.width) ||
@@ -3956,8 +4075,11 @@ export class MapView {
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // (2) The 3x3 portal blocks, on top of the icons.
-    ctx.fillStyle = STRONGHOLD_PORTAL_FILL;
+    // (2) The 3x3 portal footprint plus its End portal icon, on top of the
+    // structure icons. The icon is drawn at EVERY zoom level: at far zoom it
+    // replaces the sub-pixel footprint, and at close/maximum zoom it sits in
+    // the middle of the enlarged footprint so the portal is recognisable
+    // there too instead of being only a tinted square.
     for (const item of portals) {
       const detail = this.strongholdDetailAt(item.x, item.z);
       const frame = detail?.frame;
@@ -3969,28 +4091,52 @@ export class MapView {
       if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) continue;
       const x = topLeft.x;
       const y = topLeft.y;
-      // 缩小到 3×3 不足最小像素时绿框无法辨认，改画末地传送门图标，
+      const center = this.worldToScreen(detail.portalX + 0.5, detail.portalZ + 0.5);
+      // 缩小到 3×3 不足最小像素时绿框无法辨认，只画末地传送门图标，
       // 尺寸为要塞标记（ICON_SIZE）的一半，保证任何缩放级别都能看到。
       if (width < STRONGHOLD_PORTAL_MIN_PX || height < STRONGHOLD_PORTAL_MIN_PX) {
-        const center = this.worldToScreen(detail.portalX + 0.5, detail.portalZ + 0.5);
         const size = ICON_SIZE / 2;
         if (
           center.x + size < 0 || center.y + size < 0 ||
           center.x - size > this.canvas.width || center.y - size > this.canvas.height
         ) continue;
-        const icon = this.loadIcon(END_PORTAL_ICON);
-        if (icon.complete && icon.naturalWidth > 0) {
-          ctx.drawImage(icon, center.x - size / 2, center.y - size / 2, size, size);
-        } else {
-          // 图标尚未加载完成：退回原来的小方块，避免出现空档。
-          ctx.fillRect(center.x - size / 2, center.y - size / 2, size, size);
-        }
+        this.drawEndPortalMarker(ctx, center.x, center.y, size);
         continue;
       }
-      if (x > this.canvas.width || y > this.canvas.height || x + width < 0 || y + height < 0) continue;
+      // The icon grows with the footprint from the normal marker floor up to
+      // a crisp 4x16px cap, so at maximum zoom it stays a clearly readable
+      // marker instead of a speck inside a huge tinted square. It is still
+      // never smaller than half a marker, which keeps the 1:1 -> 1:2 step
+      // continuous with the icon-only far-zoom branch below.
+      const iconSize = Math.min(END_PORTAL_ICON_MAX_PX, Math.max(ICON_SIZE / 2, Math.min(width, height)));
+      // The footprint and the icon can be visible even when the centre is
+      // outside, so cull against the icon's bounds as well.
+      if (
+        x + width + iconSize / 2 < 0 ||
+        x - iconSize / 2 > this.canvas.width ||
+        y + height + iconSize / 2 < 0 ||
+        y - iconSize / 2 > this.canvas.height
+      ) continue;
+      // Exact 3x3 footprint as a translucent highlight ...
+      ctx.fillStyle = STRONGHOLD_PORTAL_FILL;
       ctx.fillRect(x, y, width, height);
+      // ... and the End portal icon on top. The icon is drawn at every zoom;
+      // only its size adapts to the footprint.
+      this.drawEndPortalMarker(ctx, center.x, center.y, iconSize);
     }
     ctx.restore();
+  }
+
+  /** Draw the End portal icon centred on a portal; tiny coloured fallback until it loads. */
+  private drawEndPortalMarker(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number): void {
+    const icon = this.loadIcon(END_PORTAL_ICON);
+    if (icon.complete && icon.naturalWidth > 0) {
+      ctx.drawImage(icon, cx - size / 2, cy - size / 2, size, size);
+      return;
+    }
+    // 图标尚未加载完成：退回原来的小方块，避免出现空档（load 完成会重绘）。
+    ctx.fillStyle = STRONGHOLD_PORTAL_FILL;
+    ctx.fillRect(cx - size / 2, cy - size / 2, size, size);
   }
 
   private drawPlaced(ctx: CanvasRenderingContext2D): void {
