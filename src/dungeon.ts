@@ -211,9 +211,10 @@ export class DungeonPanel {
     if (input) input.value = this.seed;
   }
 
-  async load(_versions?: unknown): Promise<void> {
+  load(_versions?: unknown): Promise<void> {
     this.populateVersions();
     this.render();
+    return Promise.resolve();
   }
 
   syncVersionFromMap(mapName: string): void {

@@ -1,7 +1,7 @@
 {
   "name": "all-in-one-finder",
   "productName": "All-In-One Finder",
-  "version": "1.4.5",
+  "version": "1.4.6",
   "private": true,
   "license": "GPL-3.0-only",
   "description": "A Minecraft set-seed multifunction coordination finder for Java 1.18+",
@@ -28,6 +28,6 @@
     "prettier": "^3.9.10",
     "typescript": "^5.6.3",
     "typescript-eslint": "^8.72.1",
-    "vite": "8.3.3"
+    "vite": "8.3.7"
   }
 }
