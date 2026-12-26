@@ -15,6 +15,7 @@
 #include "loots/fixed_structures.h"
 #include "loots/outpost.h"
 #include "loots/shipwreck.h"
+#include "loots/igloo.h"
 #include "loots/trail_ruins.h"
 #include "loots/ocean_ruin.h"
 #include "loots/woodland_mansion.h"
@@ -1017,6 +1018,7 @@ std::vector<LootChestInfo> lootChests(int mc, uint64_t seed,
             else if (type == Desert_Pyramid) ok = desertPyramidLoot(mc, seed, s.first, s.second, sl);
             else if (type == Jungle_Temple) ok = jungleTempleLoot(mc, seed, s.first, s.second, sl);
             else if (type == Shipwreck) ok = shipwreckLoot(mc, seed, s.first, s.second, sl);
+            else if (type == Igloo) ok = loots::iglooLoot(mc, seed, s.first, s.second, sl);
             else if (type == Bastion) ok = bastionLoot(mc, seed, s.first, s.second, sl);
             else if (type == Mansion) ok = woodlandMansionLoot(mc, seed, s.first, s.second, sl);
             else if (type == Mineshaft) ok = loots::mineshaftLoot(mc, seed, s.first, s.second, sl);
@@ -1062,10 +1064,10 @@ std::vector<LootChestInfo> lootChests(int mc, uint64_t seed,
                 info.reliable = true;
             }
 
-            // Jungle temple / shipwreck: presence only (chest Y depends on
-            // surface height). Desert pyramid keeps archaeology suspicious
+            // Jungle temple / shipwreck / igloo: presence only (chest Y depends
+            // on surface height). Desert pyramid keeps archaeology suspicious
             // blocks for the info card; normal chests stay structure-only.
-            if (type == Jungle_Temple || type == Shipwreck) {
+            if (type == Jungle_Temple || type == Shipwreck || type == Igloo) {
                 info.chests.clear();
             } else if (type == Desert_Pyramid) {
                 info.chests.erase(
