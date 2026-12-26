@@ -139,13 +139,14 @@ function structureMinPpb(key: string): number {
 const LOOT_MARKERS_ID = 110;
 /**
  * 战利品图层覆盖的结构（cubiomes StructureType）：
- *   1 沙漠神殿 / 2 丛林神殿 / 6 海底遗迹 / 7 沉船 / 9 林地府邸 / 10 前哨站 /
+ *   1 沙漠神殿 / 2 丛林神殿 / 4 雪屋 / 6 海底遗迹 / 7 沉船 / 9 林地府邸 / 10 前哨站 /
  *   13 远古城市 / 15 废弃矿井 / 18 下界要塞 / 19 堡垒遗迹 / 21 末地城 /
  *   24 古迹废墟 / 27 要塞
  */
 const LOOT_STRUCTURE_TYPES: number[] = [
   1,  // desert pyramid
   2,  // jungle temple
+  4,  // igloo (Flurry, 26.4+)
   6,  // ocean ruin
   7,  // shipwreck
   9,  // woodland mansion
@@ -161,9 +162,9 @@ const LOOT_STRUCTURE_TYPES: number[] = [
 ];
 /**
  * 仅结构角标：地图上不画箱子/方块圆环。沙漠神殿/水井的可疑沙坐标只出现在
- * 信息卡里；丛林神殿/沉船/前哨站仍是提示型。
+ * 信息卡里；丛林神殿/沉船/前哨站/雪屋仍是提示型。
  */
-const LOOT_STRUCTURE_ONLY_TYPES = [1, 2, 7, 10, 16];
+const LOOT_STRUCTURE_ONLY_TYPES = [1, 2, 4, 7, 10, 16];
 /**
  * 箱子/方块标记的配色。只画**真正带目标战利品**的位置：既没有纹饰 / 下界合金，
  * 也没有附魔金苹果 / 嗅探兽蛋的位置一律不画，否则整张图都是无意义的点。
@@ -188,6 +189,7 @@ const LOOT_DISC: Record<number, { name: string; icon?: string }> = {
   3: { name: 'creator', icon: 'disc_creator' },
   4: { name: 'bounce', icon: 'disc_bounce' },
   5: { name: 'fragment5' },
+  6: { name: 'flurry', icon: 'disc_flurry' },
 };
 /** UI 类别位（与 native 的 categoryMask 一致）。 */
 const LOOT_CATEGORY = { misc: 1, template: 2, disc: 4, sherd: 8 } as const;
@@ -3426,7 +3428,15 @@ export class MapView {
         }
         if (this.lootCategoryEnabled(mask & LOOT_CATEGORY.disc)) {
           if (info.discFragments > 0) hits.push(t('common.map.lootDiscFragment5', { n: info.discFragments }));
-          else if (info.discKinds) hits.push(t('common.map.lootAnyDisc'));
+          else if (info.discKinds) {
+            const names: string[] = [];
+            for (const [bit, meta] of Object.entries(LOOT_DISC)) {
+              const index = Number(bit);
+              if (index === 5) continue;
+              if (info.discKinds & (1 << index)) names.push(t(`common.map.lootDisc_${meta.name}`));
+            }
+            hits.push(names.length ? names.join('、') : t('common.map.lootAnyDisc'));
+          }
         }
         if (this.lootCategoryEnabled(mask & LOOT_CATEGORY.sherd) && info.sherdKinds) {
           hits.push(t('common.map.lootAnySherd'));
@@ -3529,6 +3539,14 @@ export class MapView {
         break;
       case 'shipwreck':
         if (this.lootFilters.template && info.hasTrim) draw('trim_coast', 'br');
+        break;
+      case 'igloo':
+        if (
+          this.lootFilters.disc &&
+          this.enabled.has(LOOT_MARKERS_ID) &&
+          info.discKinds & (1 << 6)
+        )
+          draw('disc_flurry', 'bl');
         break;
       default:
         break;
