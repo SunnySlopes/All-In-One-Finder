@@ -238,7 +238,7 @@ typedef struct SlimeFarmParams {
      */
     int32_t convert_biomes;
 
-    /* 群系规则：0=1.18，1=1.19~26.1，2=26.2+。仅影响 deep_dark / sulfur_caves。 */
+    /* 群系规则：0=1.18，1=1.19~26.1，2=26.2~26.3，3=26.4+。 */
     int32_t version_rule;
 
     int32_t (*biome_at)(void* ctx, int32_t x, int32_t y, int32_t z);
@@ -498,27 +498,64 @@ constexpr int32_t kAreaThresholdDefaults[kAreaThresholdCount] = {
 
 /* cubiomes BiomeID（tools/cubiomes/biomes.h）；固定 ID，不依赖 cubiomes 头。 */
 constexpr int32_t kBiomeRiver = 7;
+constexpr int32_t kBiomeFrozenOcean = 10;
+constexpr int32_t kBiomeFrozenRiver = 11;
+constexpr int32_t kBiomeSnowyPlains = 12;
 constexpr int32_t kBiomeMushroomFields = 14;
 constexpr int32_t kBiomeOldGrowthPineTaiga = 32;
+constexpr int32_t kBiomeDeepFrozenOcean = 50;
+constexpr int32_t kBiomeIceSpikes = 140;
 constexpr int32_t kBiomeDripstoneCaves = 174;
+constexpr int32_t kBiomeSnowySlopes = 179;
+constexpr int32_t kBiomeJaggedPeaks = 180;
+constexpr int32_t kBiomeFrozenPeaks = 181;
 constexpr int32_t kBiomeDeepDark = 183;
 constexpr int32_t kBiomeSulfurCaves = 187;
 
 constexpr double kWeightRiver = 515.0 / 615.0;
 constexpr double kWeightDripstoneCaves = 515.0 / 610.0;
 constexpr double kWeightOldGrowthPineTaiga = 515.0 / 540.0;
+constexpr double kWeightSnowyPlains = 515.0 / 525.0;
+constexpr double kWeightIceSpikes = 515.0 / 540.0;
+constexpr double kWeightJaggedPeaks = 515.0 / 620.0;
+constexpr double kWeightSnowySlopes = 515.0 / 620.0;
+constexpr double kWeightFrozenPeaks = 515.0 / 635.0;
+constexpr double kWeightFrozenRiver = 515.0 / 636.0;
+constexpr double kWeightFrozenOcean = 515.0 / 640.0;
+constexpr double kWeightDeepFrozenOcean = 515.0 / 640.0;
 
 /*
  * 折算规则（在 y=-63 处取群系）：
- *   河流                     ×515/615
- *   溶洞（滴水石洞）         ×515/610
- *   原始松木针叶林           ×515/540
- *   蘑菇岛                   ×0
- *   深暗之域                 ×0（1.18 除外；1.18 实际没有该群系）
- *   硫磺洞穴                 ×0（仅 26.2+；更早版本没有该群系）
+ *   1.18 / 1.19~26.1 / 26.2~26.3：
+ *     河流                     ×515/615
+ *     溶洞（滴水石洞）         ×515/610
+ *     原始松木针叶林           ×515/540
+ *     蘑菇岛                   ×0
+ *     深暗之域                 ×0（1.18 除外；1.18 实际没有该群系）
+ *     硫磺洞穴                 ×0（仅 26.2~26.3 与 26.4+；更早版本没有该群系）
+ *   26.4+ 另按分母表折算冰冻/雪原/山峰等群系。
  * 其余群系 ×1。
  */
 double biome_weight(int32_t biome, int32_t version_rule) {
+    if (version_rule >= 3) {
+        switch (biome) {
+            case kBiomeDeepDark: return 0.0;
+            case kBiomeDeepFrozenOcean: return kWeightDeepFrozenOcean;
+            case kBiomeDripstoneCaves: return kWeightDripstoneCaves;
+            case kBiomeFrozenOcean: return kWeightFrozenOcean;
+            case kBiomeFrozenPeaks: return kWeightFrozenPeaks;
+            case kBiomeFrozenRiver: return kWeightFrozenRiver;
+            case kBiomeIceSpikes: return kWeightIceSpikes;
+            case kBiomeJaggedPeaks: return kWeightJaggedPeaks;
+            case kBiomeMushroomFields: return 0.0;
+            case kBiomeOldGrowthPineTaiga: return kWeightOldGrowthPineTaiga;
+            case kBiomeRiver: return kWeightRiver;
+            case kBiomeSnowyPlains: return kWeightSnowyPlains;
+            case kBiomeSnowySlopes: return kWeightSnowySlopes;
+            case kBiomeSulfurCaves: return 0.0;
+            default: return 1.0;
+        }
+    }
     switch (biome) {
         case kBiomeRiver: return kWeightRiver;
         case kBiomeDripstoneCaves: return kWeightDripstoneCaves;
@@ -655,7 +692,7 @@ int validate_params(const SlimeFarmParams& p) {
     if (p.threads < 0 || p.threads > 256) return SLIME_FARM_ERR_PARAM;
     if (p.max_results < 0) return SLIME_FARM_ERR_PARAM;
     if (p.convert_biomes < 0 || p.convert_biomes > 1) return SLIME_FARM_ERR_PARAM;
-    if (p.version_rule < 0 || p.version_rule > 2) return SLIME_FARM_ERR_PARAM;
+    if (p.version_rule < 0 || p.version_rule > 3) return SLIME_FARM_ERR_PARAM;
     if (p.output_limit < 0) return SLIME_FARM_ERR_PARAM;
     if (p.flags != 0) return SLIME_FARM_ERR_PARAM;
 
@@ -1754,7 +1791,7 @@ void slime_farm_params_init(SlimeFarmParams* p) {
     p->threads = 0;
     p->max_results = 0;
     p->convert_biomes = 0;
-    p->version_rule = 2;
+    p->version_rule = 3;
     p->biome_at = nullptr;
     p->biome_ctx = nullptr;
     p->output_limit = 0;

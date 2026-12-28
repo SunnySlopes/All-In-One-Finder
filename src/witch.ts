@@ -5,7 +5,7 @@ import { applyForm, applyRunLock, captureForm, RunTimer, escapeAttr, formatDurat
 import type { ResultsColumn } from './results';
 import { isOtherSearcherRunning } from './run-lock';
 import { pickSeedListFile } from './search-seeds';
-import { slimeLikeFromWitchGroup, slimeLikeJumpMc, slimeLikeTierFromMap, witchGroupFromSlimeLike } from './version-tiers';
+import { slimeLikeFromWitchGroup, witchGroupFromSlimeLike, witchJumpMc, witchTierFromMap } from './version-tiers';
 
 export type WitchVersionGroup = 0 | 1 | 2;
 
@@ -28,7 +28,7 @@ const VERSION_OPTIONS: { value: string; label: string }[] = [
 
 /** 点击结果时地图应切换到的版本名；范围内则返回 undefined 表示不改版本。 */
 export function witchMapVersion(group: WitchVersionGroup, current: string): string | undefined {
-  return slimeLikeJumpMc(slimeLikeFromWitchGroup(group), current);
+  return witchJumpMc(slimeLikeFromWitchGroup(group), current);
 }
 
 function groupOf(value: string): WitchVersionGroup {
@@ -190,7 +190,7 @@ export class WitchPanel {
   }
 
   syncVersionFromMap(mapName: string): void {
-    this.versionGroup = witchGroupFromSlimeLike(slimeLikeTierFromMap(mapName));
+    this.versionGroup = witchGroupFromSlimeLike(witchTierFromMap(mapName));
     this.version.value = String(this.versionGroup);
   }
 

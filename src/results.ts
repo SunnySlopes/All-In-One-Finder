@@ -122,7 +122,7 @@ export class ResultsColumn {
   private hits: SearchHit[] = [];
   private slimeHits: SlimeHit[] = [];
   private noslimeHits: NoSlimeHit[] = [];
-  private noslimeVersion: NoSlimeVersionGroup = 'modern';
+  private noslimeVersion: NoSlimeVersionGroup = '26.4+';
   private noslimeBiomeYProvider: (() => number) | null = null;
   private noslimeRangeProvider: (() => NoSlimeRangeConfig) | null = null;
   private noslimeRangeConfig: NoSlimeRangeConfig | null = null;
@@ -178,7 +178,7 @@ export class ResultsColumn {
   private fortressStates: Partial<Record<SearcherId, FortressState>> = {};
   private listModeByTab: Partial<Record<SearcherId, boolean>> = {};
   private slimeConvert = true;
-  private slimeVersion: SlimeVersionGroup = 'modern';
+  private slimeVersion: SlimeVersionGroup = 'latest';
   private witchVersion: WitchVersionGroup = 2;
   private witchSort: WitchSortMode | null = null;
   private sourceTab: SearcherId | null = null;

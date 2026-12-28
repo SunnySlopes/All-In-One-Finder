@@ -71,16 +71,17 @@ export function resolveLowyMc(ui: LowyUiVersion, versions: McVersion[]): number 
   return hit?.id ?? 0;
 }
 
-/* ---- Slime / witch: 1.18 | middle | modern ---- */
+/* ---- Slime: 1.18 | middle | modern(26.2~26.3) | latest(26.4+) ---- */
 
-export type SlimeLikeTier = '1.18' | 'middle' | 'modern';
+export type SlimeLikeTier = '1.18' | 'middle' | 'modern' | 'latest';
 
 export function slimeLikeTierFromMap(mapName: string): SlimeLikeTier {
   const v = versionTuple(mapName);
-  if (!v) return 'modern';
+  if (!v) return 'latest';
   if (v[0] === 1 && v[1] === 18) return '1.18';
   if (atMost(v, [26, 1, 0])) return 'middle';
-  return 'modern';
+  if (atMost(v, [26, 3, 0])) return 'modern';
+  return 'latest';
 }
 
 export function slimeLikeJumpMc(tier: SlimeLikeTier, current: string): string | undefined {
@@ -94,16 +95,84 @@ export function slimeLikeJumpMc(tier: SlimeLikeTier, current: string): string | 
       '26.1',
     );
   }
+  if (tier === 'modern') {
+    return jumpIfOutside(current, (v) => inClosed(v, [26, 2, 0], [26, 3, 0]), '26.3');
+  }
+  return jumpIfOutside(current, (v) => atLeast(v, [26, 4, 0]), '26.4');
+}
+
+/* ---- No-slime: one tier per overworld biome introduction ---- */
+
+export type NoSlimeLikeTier = '1.18' | '1.19' | '1.20~1.21.3' | '1.21.4~26.1' | '26.2' | '26.3' | '26.4+';
+
+export function noslimeTierFromMap(mapName: string): NoSlimeLikeTier {
+  const v = versionTuple(mapName);
+  if (!v) return '26.4+';
+  if (v[0] === 1 && v[1] === 18) return '1.18';
+  if (v[0] === 1 && v[1] === 19) return '1.19';
+  if (atLeast(v, [1, 20, 0]) && atMost(v, [1, 21, 3])) return '1.20~1.21.3';
+  if (atLeast(v, [1, 21, 4]) && atMost(v, [26, 1, 0])) return '1.21.4~26.1';
+  if (v[0] === 26 && v[1] === 2) return '26.2';
+  if (v[0] === 26 && v[1] === 3) return '26.3';
+  if (atLeast(v, [26, 4, 0])) return '26.4+';
+  return '26.4+';
+}
+
+export function noslimeJumpMc(tier: NoSlimeLikeTier, current: string): string | undefined {
+  if (tier === '1.18') {
+    return jumpIfOutside(current, (v) => v[0] === 1 && v[1] === 18, '1.18');
+  }
+  if (tier === '1.19') {
+    return jumpIfOutside(current, (v) => v[0] === 1 && v[1] === 19, '1.19');
+  }
+  if (tier === '1.20~1.21.3') {
+    return jumpIfOutside(current, (v) => atLeast(v, [1, 20, 0]) && atMost(v, [1, 21, 3]), '1.21.3');
+  }
+  if (tier === '1.21.4~26.1') {
+    return jumpIfOutside(current, (v) => atLeast(v, [1, 21, 4]) && atMost(v, [26, 1, 0]), '26.1');
+  }
+  if (tier === '26.2') {
+    return jumpIfOutside(current, (v) => v[0] === 26 && v[1] === 2, '26.2');
+  }
+  if (tier === '26.3') {
+    return jumpIfOutside(current, (v) => v[0] === 26 && v[1] === 3, '26.3');
+  }
+  return jumpIfOutside(current, (v) => atLeast(v, [26, 4, 0]), '26.4');
+}
+
+/* ---- Witch: old 1.18 | middle | modern(26.2+) ---- */
+
+export type WitchLikeTier = '1.18' | 'middle' | 'modern';
+
+export function witchTierFromMap(mapName: string): WitchLikeTier {
+  const v = versionTuple(mapName);
+  if (!v) return 'modern';
+  if (v[0] === 1 && v[1] === 18) return '1.18';
+  if (atMost(v, [26, 1, 0])) return 'middle';
+  return 'modern';
+}
+
+export function witchJumpMc(tier: WitchLikeTier, current: string): string | undefined {
+  if (tier === '1.18') {
+    return jumpIfOutside(current, (v) => v[0] === 1 && v[1] === 18, '1.18');
+  }
+  if (tier === 'middle') {
+    return jumpIfOutside(
+      current,
+      (v) => !(v[0] === 1 && v[1] === 18) && atMost(v, [26, 1, 0]),
+      '26.1',
+    );
+  }
   return jumpIfOutside(current, (v) => atLeast(v, [26, 2, 0]), '26.4');
 }
 
-export function witchGroupFromSlimeLike(tier: SlimeLikeTier): 0 | 1 | 2 {
+export function witchGroupFromSlimeLike(tier: WitchLikeTier): 0 | 1 | 2 {
   if (tier === '1.18') return 0;
   if (tier === 'middle') return 1;
   return 2;
 }
 
-export function slimeLikeFromWitchGroup(group: 0 | 1 | 2): SlimeLikeTier {
+export function slimeLikeFromWitchGroup(group: 0 | 1 | 2): WitchLikeTier {
   if (group === 0) return '1.18';
   if (group === 1) return 'middle';
   return 'modern';

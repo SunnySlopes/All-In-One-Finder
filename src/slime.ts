@@ -7,7 +7,7 @@ import { isOtherSearcherRunning } from './run-lock';
 import { pickSeedListFile } from './search-seeds';
 import { slimeLikeJumpMc, slimeLikeTierFromMap } from './version-tiers';
 
-export type SlimeVersionGroup = '1.18' | 'middle' | 'modern';
+export type SlimeVersionGroup = '1.18' | 'middle' | 'modern' | 'latest';
 type SeedMode = 'single' | 'list';
 
 const DEFAULT_SIDE = 32768;
@@ -21,13 +21,19 @@ const FULL_MIN_AREA = 13500;
 const VERSION_OPTIONS: { value: SlimeVersionGroup; label: string }[] = [
   { value: '1.18', label: '1.18' },
   { value: 'middle', label: '1.19~26.1' },
-  { value: 'modern', label: '26.2+' },
+  { value: 'modern', label: '26.2~26.3' },
+  { value: 'latest', label: '26.4+' },
 ];
+
+function isSlimeVersionGroup(value: unknown): value is SlimeVersionGroup {
+  return value === '1.18' || value === 'middle' || value === 'modern' || value === 'latest';
+}
 
 function versionRule(group: SlimeVersionGroup): number {
   if (group === '1.18') return 0;
   if (group === 'middle') return 1;
-  return 2;
+  if (group === 'modern') return 2;
+  return 3;
 }
 
 /** 点击结果时地图应切换到的版本名；范围内则返回 undefined 表示不改版本。 */
@@ -36,7 +42,14 @@ export function slimeMapVersion(group: SlimeVersionGroup, current: string): stri
 }
 
 function resolveMc(group: SlimeVersionGroup, versions: McVersion[]): number | null {
-  const names = group === '1.18' ? ['1.18'] : group === 'middle' ? ['26.1', '1.21.11', '1.21.9'] : ['26.4', '26.3', '26.2'];
+  const names =
+    group === '1.18'
+      ? ['1.18']
+      : group === 'middle'
+        ? ['26.1', '1.21.11', '1.21.9']
+        : group === 'modern'
+          ? ['26.3', '26.2']
+          : ['26.4'];
   for (const name of names) {
     const hit = versions.find((item) => item.name === name);
     if (hit) return hit.id;
@@ -76,7 +89,7 @@ export class SlimePanel {
   private convert!: HTMLInputElement;
   private seedModeSelect!: HTMLSelectElement;
   private seedMode: SeedMode = 'single';
-  private versionGroup: SlimeVersionGroup = 'modern';
+  private versionGroup: SlimeVersionGroup = 'latest';
   private versions: McVersion[] = [];
   private results: ResultsColumn | null = null;
   private seed = '';
@@ -86,7 +99,7 @@ export class SlimePanel {
   private paused = false;
   private pollTimer = 0;
   private currentConvert = true;
-  private searchVersion: SlimeVersionGroup = 'modern';
+  private searchVersion: SlimeVersionGroup = 'latest';
   private readonly timer = new RunTimer();
   private lastStage = Number.NaN;
   private lastStatus: SlimeStatus | null = null;
@@ -183,7 +196,7 @@ export class SlimePanel {
     if (!state || typeof state !== 'object') return;
     const s = state as Record<string, unknown>;
     if (s.seedMode === 'single' || s.seedMode === 'list') this.seedMode = s.seedMode;
-    if (s.versionGroup === '1.18' || s.versionGroup === 'middle' || s.versionGroup === 'modern') {
+    if (isSlimeVersionGroup(s.versionGroup)) {
       this.versionGroup = s.versionGroup;
     }
     if (typeof s.seed === 'string') this.seed = s.seed;

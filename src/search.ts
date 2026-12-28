@@ -1,4 +1,4 @@
-import { ask } from './dialog';
+import { ask, showNotice } from './dialog';
 import { caveDefaultAfkY, caveFullShellArea } from './cave-geometry';
 import { gpuRendererName } from './gpu';
 import { applyI18n, t } from './i18n';
@@ -23,11 +23,12 @@ const BORDER_RATIO = '90';
 const DEFAULT_Y_MIN = '-62';
 const DEFAULT_Y_MAX = '-53';
 const Y_LIMIT_MIN = -63;
-/** 溶洞/大坑：y≥58 不刷溺尸，采样最高 Y 硬上限 57（与 bad-y-range 文案一致）。 */
-const Y_LIMIT_MAX = 57;
+const Y_LIMIT_MAX = 319;
 const Y_MAX_SPAN = 48;
 const Y_SOFT_SPAN = 24;
 const Y_SOFT_MIN = -58;
+/** 溶洞 y≥58 不刷溺尸；上界自动压到此值。 */
+const DROWNED_CAVE_Y_CAP = 57;
 /** 单次 searchPoll 的最长等待；超过即视为引擎无响应，解除界面锁定。 */
 const POLL_TIMEOUT_MS = 30000;
 
@@ -419,6 +420,30 @@ export class SearchPanel {
     return { yMin, yMax: Math.min(yMax, yMin + Y_MAX_SPAN - 1) };
   }
 
+  /**
+   * y≥58 的溶洞不刷溺尸。上界 ≥58 时压到 57；
+   * 若下限也 ≥58，同步压到 57，避免上下界倒置。
+   */
+  private clampCaveYForDrowned(
+    yMinInput: HTMLInputElement | null | undefined,
+    yMaxInput: HTMLInputElement | null | undefined,
+    notify: boolean,
+  ): boolean {
+    const rawMax = Math.round(Number(yMaxInput?.value ?? this.yMax));
+    if (!Number.isFinite(rawMax) || rawMax < 58) return false;
+    const nextMax = String(DROWNED_CAVE_Y_CAP);
+    if (yMaxInput) yMaxInput.value = nextMax;
+    this.yMax = nextMax;
+    const rawMin = Math.round(Number(yMinInput?.value ?? this.yMin));
+    if (Number.isFinite(rawMin) && rawMin >= 58) {
+      const nextMin = String(DROWNED_CAVE_Y_CAP);
+      if (yMinInput) yMinInput.value = nextMin;
+      this.yMin = nextMin;
+    }
+    if (notify) showNotice(t('dripstonecave.caveYAbove58'));
+    return true;
+  }
+
   /** 当前窗口的展示分母（满球壳格数），面积与占比互算都用它。 */
   private caveFullArea(): number {
     const { yMin, yMax } = this.caveYWindow();
@@ -504,11 +529,11 @@ export class SearchPanel {
       </div><div class="hint" data-i18n="dripstonecave.helpPit"></div>`;
     } else {
       params.innerHTML = `${notice}<div class="grid">
+        <label data-i18n="dripstonecave.riverWeight"></label><input id="p-river" type="number" min="0" max="1" step="0.05" value="${escapeAttr(this.river)}" />
         <label data-i18n="dripstonecave.ratio"></label><input id="p-ratio" type="number" min="40" max="95" step="1" value="${escapeAttr(this.ratio)}" />
         <label data-i18n="dripstonecave.area"></label><input id="p-area" type="number" min="0" step="1" value="${this.caveAreaValue(false)}" />
         <label data-i18n="dripstonecave.yMin"></label><input id="p-ymin" type="number" min="${Y_LIMIT_MIN}" max="${Y_LIMIT_MAX}" step="1" value="${escapeAttr(this.yMin)}" />
         <label data-i18n="dripstonecave.yMax"></label><input id="p-ymax" type="number" min="${Y_LIMIT_MIN}" max="${Y_LIMIT_MAX}" step="1" value="${escapeAttr(this.yMax)}" />
-        <label data-i18n="dripstonecave.riverWeight"></label><input id="p-river" type="number" min="0" max="1" step="0.05" value="${escapeAttr(this.river)}" />
         <label class="feature span-full"><input id="p-fast" type="checkbox" ${this.fastMode ? 'checked' : ''} /><span data-i18n="dripstonecave.fastMode"></span></label>
         <div class="span-full hint" data-i18n="dripstonecave.yHint"></div>
         ${this.gpuToggleHtml()}
@@ -550,7 +575,11 @@ export class SearchPanel {
       this.yMax = yMaxInput.value;
       refreshArea();
     });
-    /* 高度钳制与弹框只在 start() 开搜时做，改 Y 输入不打断。 */
+    const clampY = () => {
+      if (this.clampCaveYForDrowned(yMinInput, yMaxInput, true)) refreshArea();
+    };
+    yMinInput?.addEventListener('change', clampY);
+    yMaxInput?.addEventListener('change', clampY);
     params.querySelector<HTMLInputElement>('#p-gpu')?.addEventListener('change', () => {
       const gpu = params.querySelector<HTMLInputElement>('#p-gpu');
       if (gpu) this.allowGpu = gpu.checked;
@@ -640,8 +669,10 @@ export class SearchPanel {
       return;
     }
     /* B1 precise layer window: hard checks, then two non-blocking warnings.
-     * Both the normal and the large-pit page use their own fields.
-     * 最高 Y ≤ 57 与「y≥58 不刷溺尸」合并进同一条 bad-y-range。 */
+     * Both the normal and the large-pit page use their own fields. */
+    const yMinEl = this.root.querySelector<HTMLInputElement>('#p-ymin');
+    const yMaxEl = this.root.querySelector<HTMLInputElement>('#p-ymax');
+    this.clampCaveYForDrowned(yMinEl, yMaxEl, true);
     const yMinText = this.yMin.trim();
     const yMaxText = this.yMax.trim();
     const yMin = Number(yMinText);

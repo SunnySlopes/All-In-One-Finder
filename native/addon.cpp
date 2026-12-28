@@ -778,7 +778,7 @@ Napi::Value SlimeFarmStart(const Napi::CallbackInfo &info)
     Napi::Object args = info[0].As<Napi::Object>();
     SlimeRequest request;
     request.mc = args.Get("mc").As<Napi::Number>().Int32Value();
-    request.versionRule = args.Has("versionRule") ? args.Get("versionRule").As<Napi::Number>().Int32Value() : 2;
+    request.versionRule = args.Has("versionRule") ? args.Get("versionRule").As<Napi::Number>().Int32Value() : 3;
     request.threads = args.Get("threads").As<Napi::Number>().Int32Value();
     request.minSlimeArea = args.Get("minSlimeArea").As<Napi::Number>().Int64Value();
     request.minX = args.Get("minX").As<Napi::Number>().Int32Value();

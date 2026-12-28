@@ -14,11 +14,11 @@ import { applyForm, applyRunLock, captureForm, RunTimer, paintProgressCard, init
 import type { ResultsColumn } from './results';
 import { isOtherSearcherRunning } from './run-lock';
 import { pickSeedListFile } from './search-seeds';
-import { slimeLikeJumpMc, slimeLikeTierFromMap } from './version-tiers';
+import { noslimeJumpMc, noslimeTierFromMap, type NoSlimeLikeTier } from './version-tiers';
 
 type AvoidBiomeRow = NoSlimeBiomeInfo & { r: number; g: number; b: number };
 
-export type NoSlimeVersionGroup = '1.18' | 'middle' | 'modern';
+export type NoSlimeVersionGroup = NoSlimeLikeTier;
 type SeedMode = 'single' | 'list';
 
 const DEFAULT_SIDE = 32768;
@@ -39,13 +39,30 @@ export type NoSlimeRangeConfig = {
 
 const VERSION_OPTIONS: { value: NoSlimeVersionGroup; label: string }[] = [
   { value: '1.18', label: '1.18' },
-  { value: 'middle', label: '1.19~26.1' },
-  { value: 'modern', label: '26.2+' },
+  { value: '1.19', label: '1.19' },
+  { value: '1.20~1.21.3', label: '1.20~1.21.3' },
+  { value: '1.21.4~26.1', label: '1.21.4~26.1' },
+  { value: '26.2', label: '26.2' },
+  { value: '26.3', label: '26.3' },
+  { value: '26.4+', label: '26.4+' },
 ];
 
+const NOSLIME_VERSION_NAMES: Record<NoSlimeVersionGroup, string[]> = {
+  '1.18': ['1.18.2', '1.18'],
+  '1.19': ['1.19.4', '1.19.2', '1.19'],
+  '1.20~1.21.3': ['1.21.3', '1.21.1', '1.20.1'],
+  '1.21.4~26.1': ['26.1', '1.21.11', '1.21.9', '1.21.6', '1.21.5', '1.21.4'],
+  '26.2': ['26.2'],
+  '26.3': ['26.3'],
+  '26.4+': ['26.4'],
+};
+
+function isNoSlimeVersionGroup(value: unknown): value is NoSlimeVersionGroup {
+  return VERSION_OPTIONS.some((item) => item.value === value);
+}
+
 function versionResolve(group: NoSlimeVersionGroup, versions: McVersion[]): number | null {
-  const names = group === '1.18' ? ['1.18'] : group === 'middle' ? ['26.1', '1.21.11', '1.21.9'] : ['26.4', '26.3', '26.2'];
-  for (const name of names) {
+  for (const name of NOSLIME_VERSION_NAMES[group]) {
     const hit = versions.find((item) => item.name === name);
     if (hit) return hit.id;
   }
@@ -53,11 +70,15 @@ function versionResolve(group: NoSlimeVersionGroup, versions: McVersion[]): numb
     const hit = versions.find((item) => item.name.startsWith('1.18'));
     if (hit) return hit.id;
   }
+  if (group === '1.19') {
+    const hit = versions.find((item) => item.name.startsWith('1.19'));
+    if (hit) return hit.id;
+  }
   return versions.length ? versions[versions.length - 1].id : null;
 }
 
 export function noslimeMapVersion(group: NoSlimeVersionGroup, current: string): string | undefined {
-  return slimeLikeJumpMc(group, current);
+  return noslimeJumpMc(group, current);
 }
 
 export class NoSlimePanel {
@@ -78,7 +99,7 @@ export class NoSlimePanel {
   private avoidSummary!: HTMLElement;
   private seedModeSelect!: HTMLSelectElement;
   private seedMode: SeedMode = 'single';
-  private versionGroup: NoSlimeVersionGroup = 'modern';
+  private versionGroup: NoSlimeVersionGroup = '26.4+';
   private versions: McVersion[] = [];
   private results: ResultsColumn | null = null;
   private seed = '';
@@ -88,7 +109,7 @@ export class NoSlimePanel {
   private running = false;
   private paused = false;
   private pollTimer = 0;
-  private searchVersion: NoSlimeVersionGroup = 'modern';
+  private searchVersion: NoSlimeVersionGroup = '26.4+';
   private readonly timer = new RunTimer();
   private lastStage = Number.NaN;
   private lastStatus: NoSlimeStatus | null = null;
@@ -238,8 +259,10 @@ export class NoSlimePanel {
     if (!state || typeof state !== 'object') return;
     const s = state as Record<string, unknown>;
     if (s.seedMode === 'single' || s.seedMode === 'list') this.seedMode = s.seedMode;
-    if (s.versionGroup === '1.18' || s.versionGroup === 'middle' || s.versionGroup === 'modern') {
+    if (isNoSlimeVersionGroup(s.versionGroup)) {
       this.versionGroup = s.versionGroup;
+    } else if (s.versionGroup != null) {
+      this.versionGroup = '26.4+';
     }
     if (typeof s.seed === 'string') this.seed = s.seed;
     if (typeof s.seedText === 'string') this.seedText = s.seedText;
@@ -250,6 +273,7 @@ export class NoSlimePanel {
     applyForm(this.root, s);
     this.render();
     applyForm(this.root, s);
+    this.version.value = this.versionGroup;
     this.updateAvoidSummary();
   }
 
@@ -268,7 +292,7 @@ export class NoSlimePanel {
   }
 
   syncVersionFromMap(mapName: string): void {
-    this.versionGroup = slimeLikeTierFromMap(mapName);
+    this.versionGroup = noslimeTierFromMap(mapName);
     this.version.value = this.versionGroup;
   }
 

@@ -31,7 +31,7 @@ struct SlimeStatus {
 
 struct SlimeRequest {
     int mc = 0;
-    int versionRule = 2;
+    int versionRule = 3;
     int threads = 1;
     int64_t minSlimeArea = 9000;
     int minX = 0;
