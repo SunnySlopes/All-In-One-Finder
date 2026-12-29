@@ -197,7 +197,8 @@ void sampleCheeseColumn(TerrainNoise *tn, int cellX, int cellZ, int colYMin, int
 }
 
 bool genTileBiomes(Generator *gen, const TileSpec &tile, int blockY, std::vector<int> &biomes)
-{    Range range{};
+{
+    Range range{};
     range.scale = tile.scale;
     range.x = tile.x;
     range.z = tile.z;
@@ -210,6 +211,24 @@ bool genTileBiomes(Generator *gen, const TileSpec &tile, int blockY, std::vector
     if (cacheLen < cells) return false;
     biomes.assign(cacheLen, 0);
     return genBiomes(gen, biomes.data(), range) == 0;
+}
+
+/**
+ * Re-query 1:1 Voronoi biomes at each column's displayed solid top.
+ * `height[i] <= -64` (no solid) samples Y=-64. Liquid surfaces are ignored.
+ */
+void resampleSurfaceBiomes(Generator *gen, int blockX0, int blockZ0, int sx, int sz,
+                           const std::vector<int16_t> &height, std::vector<int> &biomes)
+{
+    const size_t pixels = static_cast<size_t>(sx) * static_cast<size_t>(sz);
+    if (!gen || height.size() != pixels || biomes.size() < pixels) return;
+    for (int iz = 0; iz < sz; iz++) {
+        for (int ix = 0; ix < sx; ix++) {
+            const size_t i = static_cast<size_t>(iz) * static_cast<size_t>(sx) + static_cast<size_t>(ix);
+            const int y = height[i] <= -64 ? -64 : static_cast<int>(height[i]);
+            biomes[i] = getBiomeAt(gen, 1, blockX0 + ix, y, blockZ0 + iz);
+        }
+    }
 }
 
 void paintFlat(TileImage &out, const std::vector<int> &biomes, int sx, int sz)
@@ -407,7 +426,7 @@ void fillVisibleLiquidFromLoots(int mc, uint64_t seed, int blockX0, int blockZ0,
  * air grid, a sky flood fill and the cheese-cave opening mask.
  */
 void buildTerrainTile(TerrainWorker &worker, const TileSpec &tile, int blockY, bool withCaves,
-                      bool showLiquidSurface, int mc, uint64_t seed, TileImage &out,
+                      bool showLiquidSurface, bool surfaceBiomes, int mc, uint64_t seed, TileImage &out,
                       std::vector<int16_t> *realTopsOut = nullptr)
 {
     TerrainNoise *tn = worker.tn.get();
@@ -745,6 +764,8 @@ void buildTerrainTile(TerrainWorker &worker, const TileSpec &tile, int blockY, b
         out.liquidY.assign(n, static_cast<int16_t>(kNoFluidY));
         out.liquidKind.assign(n, 0);
     }
+    if (surfaceBiomes)
+        resampleSurfaceBiomes(&worker.gen, blockX0, blockZ0, sx, sz, out.height, worker.biomes);
     paintShaded(out, worker.biomes, worker.height, sx, sz, kShadeGain, showLiquidSurface,
                 clampToSampleY ? &lavaSea : nullptr, &out.liquidKind);
     if (!withCaves) {
@@ -758,7 +779,7 @@ void buildTerrainTile(TerrainWorker &worker, const TileSpec &tile, int blockY, b
  * visible water/lava at or below sampleY, openings from worldBuildTerrainCaveTile.
  */
 void buildTerrainTileLootsFull(TerrainWorker &worker, const TileSpec &tile, int blockY, int mc,
-                               uint64_t seed, bool showLiquidSurface, TileImage &out)
+                               uint64_t seed, bool showLiquidSurface, bool surfaceBiomes, TileImage &out)
 {
     const int sx = tile.sx;
     const int sz = tile.sz;
@@ -803,6 +824,8 @@ void buildTerrainTileLootsFull(TerrainWorker &worker, const TileSpec &tile, int 
     }
 
     out.height.assign(worker.height.begin(), worker.height.end());
+    if (surfaceBiomes)
+        resampleSurfaceBiomes(&worker.gen, blockX0, blockZ0, sx, sz, out.height, worker.biomes);
     paintShaded(out, worker.biomes, worker.height, sx, sz, kShadeGain, showLiquidSurface,
                 &lavaSea, &out.liquidKind);
 }
@@ -812,7 +835,7 @@ void buildTerrainTileLootsFull(TerrainWorker &worker, const TileSpec &tile, int 
  * the real surface sits above the cutting plane (cut goes through terrain).
  */
 void buildTerrainTileHybridCaves(TerrainWorker &worker, const TileSpec &tile, int blockY, int mc,
-                                 uint64_t seed, bool showLiquidSurface, TileImage &out)
+                                 uint64_t seed, bool showLiquidSurface, bool surfaceBiomes, TileImage &out)
 {
     const int sx = tile.sx;
     const int sz = tile.sz;
@@ -822,7 +845,9 @@ void buildTerrainTileHybridCaves(TerrainWorker &worker, const TileSpec &tile, in
     const int blockZ0 = tile.z * tile.scale;
 
     std::vector<int16_t> realTops;
-    buildTerrainTile(worker, tile, blockY, true, showLiquidSurface, mc, seed, out, &realTops);
+    // Inner surface pass paints with the clamped cubiomes height. Hybrid may
+    // later replace high columns with the loots slice floor, then resample again.
+    buildTerrainTile(worker, tile, blockY, true, showLiquidSurface, surfaceBiomes, mc, seed, out, &realTops);
 
     // Columns whose surface is at/below the cut are already correct (open air
     // above ground). Only mountains / high ground need a loots slice.
@@ -878,6 +903,8 @@ void buildTerrainTileHybridCaves(TerrainWorker &worker, const TileSpec &tile, in
             }
         }
     }
+    if (surfaceBiomes)
+        resampleSurfaceBiomes(&worker.gen, blockX0, blockZ0, sx, sz, out.height, worker.biomes);
     paintShaded(out, worker.biomes, worker.height, sx, sz, kShadeGain, showLiquidSurface,
                 &lavaSea, showLiquidSurface ? &out.liquidKind : nullptr);
 
@@ -1258,8 +1285,8 @@ void fillFallback(TileImage &out, const std::vector<int> &biomes, int sx, int sz
 } // namespace
 
 void renderTerrainTiles(int mc, uint64_t seed, int dim, uint32_t flags, int blockY,
-                        int layer, bool showLiquidSurface, const std::vector<TileSpec> &tiles,
-                        std::vector<TileImage> &out)
+                        int layer, bool showLiquidSurface, bool surfaceBiomes,
+                        const std::vector<TileSpec> &tiles, std::vector<TileImage> &out)
 {
     out.assign(tiles.size(), TileImage{});
     if (tiles.empty()) return;
@@ -1309,17 +1336,18 @@ void renderTerrainTiles(int mc, uint64_t seed, int dim, uint32_t flags, int bloc
                     // y >= 256      : cubiomes surface caves
                     // 64 <= y < 256 : hybrid (surface first, loots on high columns)
                     // y < 64        : full loots underground slice
+                    const bool resample = surfaceBiomes && dim == DIM_OVERWORLD && tile.scale == 1;
                     if (blockY >= 256)
-                        buildTerrainTile(worker, tile, blockY, true, showLiquidSurface, mc, seed,
-                                         image);
+                        buildTerrainTile(worker, tile, blockY, true, showLiquidSurface, resample,
+                                         mc, seed, image);
                     else if (blockY >= 64)
                         buildTerrainTileHybridCaves(worker, tile, blockY, mc, seed,
-                                                    showLiquidSurface, image);
+                                                    showLiquidSurface, resample, image);
                     else
                         buildTerrainTileLootsFull(worker, tile, blockY, mc, seed,
-                                                  showLiquidSurface, image);
+                                                  showLiquidSurface, resample, image);
                 } else {
-                    buildTerrainTile(worker, tile, blockY, false, showLiquidSurface, mc, seed,
+                    buildTerrainTile(worker, tile, blockY, false, showLiquidSurface, false, mc, seed,
                                      image);
                 }
             } else {
@@ -1339,4 +1367,63 @@ void renderTerrainTiles(int mc, uint64_t seed, int dim, uint32_t flags, int bloc
     pool.reserve(workers);
     for (unsigned i = 0; i < workers; i++) pool.emplace_back(work);
     for (std::thread &thread : pool) thread.join();
+}
+
+namespace {
+
+/** Cubiomes cave-aware solid top for one overworld column (same density as 1:1 cave tiles). */
+int cubiomesCaveSolidTop(TerrainNoise *tn, int x, int z)
+{
+    const int cellX = floordiv(x, kCellSize);
+    const int cellZ = floordiv(z, kCellSize);
+    const double percentX = (x - cellX * kCellSize) / static_cast<double>(kCellSize);
+    const double percentZ = (z - cellZ * kCellSize) / static_cast<double>(kCellSize);
+    const int rows = kMaxRows;
+    double c00[kMaxRows];
+    double c10[kMaxRows];
+    double c01[kMaxRows];
+    double c11[kMaxRows];
+    sampleNoiseColumn(tn, cellX, cellZ, 0, rows - 1, c00);
+    sampleNoiseColumn(tn, cellX + 1, cellZ, 0, rows - 1, c10);
+    sampleNoiseColumn(tn, cellX, cellZ + 1, 0, rows - 1, c01);
+    sampleNoiseColumn(tn, cellX + 1, cellZ + 1, 0, rows - 1, c11);
+    const int above = generateColumn(nullptr, c00, c01, c10, c11, 0, rows - 1, kCellHeight,
+                                     percentX, percentZ, INTERP_1_18, kAquiferMinY, 1);
+    return above <= kAquiferMinY ? kAquiferMinY : above - 1;
+}
+
+std::mutex gSurfaceMu;
+int gSurfaceMc = 0;
+uint64_t gSurfaceSeed = 0;
+uint32_t gSurfaceFlags = 0;
+bool gSurfaceReady = false;
+TerrainNoise gSurfaceTn{};
+
+} // namespace
+
+int overworldDisplaySolidTop(int mc, uint64_t seed, uint32_t flags, int x, int z, int sampleY)
+{
+    if (mc < MC_1_18) return -64;
+    if (sampleY < 64)
+        return loots::worldColumnTopSolid(mc, seed, x, z, sampleY);
+
+    int cubiomesTop = -64;
+    {
+        std::lock_guard<std::mutex> lock(gSurfaceMu);
+        if (!gSurfaceReady || gSurfaceMc != mc || gSurfaceSeed != seed || gSurfaceFlags != flags) {
+            setupTerrainNoise(&gSurfaceTn, mc, static_cast<int>(flags));
+            initTerrainNoise(&gSurfaceTn, seed, DIM_OVERWORLD);
+            gSurfaceMc = mc;
+            gSurfaceSeed = seed;
+            gSurfaceFlags = flags;
+            gSurfaceReady = true;
+        }
+        cubiomesTop = cubiomesCaveSolidTop(&gSurfaceTn, x, z);
+    }
+
+    if (sampleY >= 256)
+        return cubiomesTop <= -64 ? -64 : cubiomesTop;
+    if (cubiomesTop > sampleY)
+        return loots::worldColumnTopSolid(mc, seed, x, z, sampleY);
+    return cubiomesTop <= -64 ? -64 : cubiomesTop;
 }

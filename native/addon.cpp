@@ -346,12 +346,18 @@ Napi::Value RenderTiles(const Napi::CallbackInfo &info)
         if (!liquidArg.IsBoolean()) throw Napi::Error::New(info.Env(), "bad-showLiquidSurface");
         showLiquidSurface = liquidArg.As<Napi::Boolean>().Value();
     }
+    bool surfaceBiomes = false;
+    Napi::Value surfaceArg = args.Get("surfaceBiomes");
+    if (!surfaceArg.IsUndefined() && !surfaceArg.IsNull()) {
+        if (!surfaceArg.IsBoolean()) throw Napi::Error::New(info.Env(), "bad-surfaceBiomes");
+        surfaceBiomes = surfaceArg.As<Napi::Boolean>().Value();
+    }
     std::vector<TileImage> images;
     if (layer == MAP_LAYER_BIOME) {
         renderTiles(mc, static_cast<uint64_t>(seed), dim, mapFlags(large), y, tiles, images, workers);
     } else {
         renderTerrainTiles(mc, static_cast<uint64_t>(seed), dim, mapFlags(large), y, layer,
-                           showLiquidSurface, tiles, images);
+                           showLiquidSurface, surfaceBiomes, tiles, images);
     }
     const size_t rgbaStride = static_cast<size_t>(sx) * static_cast<size_t>(sz) * 4;
     // Only 1:1 tiles carry the extra height/liquid/cave payload; both sides
@@ -432,7 +438,17 @@ Napi::Value BiomeAt(const Napi::CallbackInfo &info)
     int z = args.Get("z").As<Napi::Number>().Int32Value();
     bool large = readBool(args, "largeBiomes");
     int64_t seed = readSeed(args.Get("seed"), true);
-    int id = biomeAt(mc, static_cast<uint64_t>(seed), dim, mapFlags(large), x, y, z);
+    bool surfaceBiomes = false;
+    Napi::Value surfaceArg = args.Get("surfaceBiomes");
+    if (!surfaceArg.IsUndefined() && !surfaceArg.IsNull()) {
+        if (!surfaceArg.IsBoolean()) throw Napi::Error::New(info.Env(), "bad-surfaceBiomes");
+        surfaceBiomes = surfaceArg.As<Napi::Boolean>().Value();
+    }
+    int queryY = y;
+    if (surfaceBiomes && dim == DIM_OVERWORLD && mc >= MC_1_18) {
+        queryY = overworldDisplaySolidTop(mc, static_cast<uint64_t>(seed), mapFlags(large), x, z, y);
+    }
+    int id = biomeAt(mc, static_cast<uint64_t>(seed), dim, mapFlags(large), x, queryY, z);
     const char *name = biome2str(mc, id);
     Napi::Object out = Napi::Object::New(info.Env());
     out.Set("id", id);

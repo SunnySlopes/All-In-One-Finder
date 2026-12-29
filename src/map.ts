@@ -198,12 +198,12 @@ const LOOT_MARKERS_ID = 110;
  *   24 古迹废墟 / 27 要塞
  */
 const LOOT_STRUCTURE_TYPES: number[] = [
-  1,  // desert pyramid
-  2,  // jungle temple
-  4,  // igloo (Flurry, 26.4+)
-  6,  // ocean ruin
-  7,  // shipwreck
-  9,  // woodland mansion
+  1, // desert pyramid
+  2, // jungle temple
+  4, // igloo (Flurry, 26.4+)
+  6, // ocean ruin
+  7, // shipwreck
+  9, // woodland mansion
   10, // pillager outpost
   13, // ancient city
   15, // abandoned mineshaft (Bounce)
@@ -425,6 +425,8 @@ interface MapSession {
   terrain: boolean;
   /** Paint liquid surfaces on overworld/nether terrain (default off). */
   showLiquidSurface?: boolean;
+  /** Sample overworld 1:1 biomes at the displayed solid height (default off). */
+  surfaceBiomes?: boolean;
   features: string[];
   lootFilters?: { misc: boolean; template: boolean; disc: boolean; sherd: boolean };
   searchers?: Record<string, unknown>;
@@ -517,7 +519,8 @@ interface StrongholdPortalDetail {
 }
 
 /** All cages sharing one XZ column; drawn as a single point, listed Y by Y. */
-interface TrialCageColumn {  x: number;
+interface TrialCageColumn {
+  x: number;
   z: number;
   entries: TrialSpawner[];
   slow: boolean;
@@ -582,8 +585,7 @@ function parseSession(raw: string | null): MapSession | null {
     const zoom = Number(data.zoom);
     const filters = data.lootFilters;
     const seed = data.seed.trim();
-    const searchers =
-      data.searchers && typeof data.searchers === 'object' ? data.searchers : undefined;
+    const searchers = data.searchers && typeof data.searchers === 'object' ? data.searchers : undefined;
     const lifted = liftSharedSeedFromSearchers(
       searchers,
       {
@@ -608,6 +610,7 @@ function parseSession(raw: string | null): MapSession | null {
       // retired `caves` flag from 0.9.0 is simply ignored.
       terrain: data.terrain === true,
       showLiquidSurface: data.showLiquidSurface === true,
+      surfaceBiomes: data.surfaceBiomes === true,
       features: Array.isArray(data.features)
         ? data.features.filter((item): item is string => typeof item === 'string')
         : [...DEFAULT_FEATURES],
@@ -742,6 +745,8 @@ export class MapView {
   private grid!: HTMLInputElement;
   private terrain!: HTMLInputElement;
   private terrainRow!: HTMLElement;
+  private surfaceBiome!: HTMLInputElement;
+  private surfaceBiomeRow!: HTMLElement;
   private liquidSurface!: HTMLInputElement;
   private liquidSurfaceRow!: HTMLElement;
   private layerHint!: HTMLElement;
@@ -816,6 +821,7 @@ export class MapView {
       </div>
       <div class="row" id="map-terrain-row">
         <label class="check-row"><input id="map-terrain" type="checkbox" /><span data-i18n="common.map.terrain"></span></label>
+        <label class="check-row" id="map-surface-biome-row" hidden><input id="map-surface-biome" type="checkbox" /><span data-i18n="common.map.surfaceBiome"></span></label>
         <label class="check-row" id="map-liquid-surface-row" hidden><input id="map-liquid-surface" type="checkbox" /><span data-i18n="common.map.fluidSurface"></span></label>
       </div>
       <div class="row" id="map-loot-row"></div>
@@ -844,6 +850,8 @@ export class MapView {
     this.grid = this.root.querySelector('#map-grid')!;
     this.terrain = this.root.querySelector('#map-terrain')!;
     this.terrainRow = this.root.querySelector('#map-terrain-row')!;
+    this.surfaceBiome = this.root.querySelector('#map-surface-biome')!;
+    this.surfaceBiomeRow = this.root.querySelector('#map-surface-biome-row')!;
     this.liquidSurface = this.root.querySelector('#map-liquid-surface')!;
     this.liquidSurfaceRow = this.root.querySelector('#map-liquid-surface-row')!;
     this.layerHint = this.root.querySelector('#map-layer-hint')!;
@@ -915,6 +923,8 @@ export class MapView {
       this.large.checked = session.largeBiomes;
       this.grid.checked = session.grid;
       this.terrain.checked = session.terrain;
+      this.surfaceBiome.checked = session.surfaceBiomes === true;
+      if (this.surfaceBiome.checked) this.terrain.checked = true;
       this.liquidSurface.checked = session.showLiquidSurface === true;
       localStorage.setItem('aio.grid', session.grid ? '1' : '0');
       // 跨 session 打开：把地图中心与缩放恢复到上次的状态（旧存档缺省 0,0 / 1:16）。
@@ -932,6 +942,7 @@ export class MapView {
     this.syncLayerControls();
     this.schedule(true);
     this.queueFeatures();
+    this.scheduleBiomePoll();
     this.loaded = true;
     // 没有旧 session 时立即生成一份；旧文件存在时等搜索器条件恢复后再写，避免
     // 用默认条件覆盖存档里的 searchers。
@@ -1051,9 +1062,7 @@ export class MapView {
   }
 
   /** Temporary overlay for one dungeon result (not cubiomes structure scan). */
-  setDungeonMarkers(
-    markers: Array<{ x: number; y: number; z: number; mob: number; source: number }>,
-  ): void {
+  setDungeonMarkers(markers: Array<{ x: number; y: number; z: number; mob: number; source: number }>): void {
     this.dungeonMarkers = markers;
     if (
       this.selected?.dungeon &&
@@ -1230,6 +1239,7 @@ export class MapView {
       grid: this.grid.checked,
       terrain: this.terrain.checked,
       showLiquidSurface: this.liquidSurface.checked,
+      surfaceBiomes: this.surfaceBiome.checked,
       features: this.features.filter((feature) => this.enabled.has(feature.id)).map((feature) => feature.key),
       lootFilters: { ...this.lootFilters },
       searchers: stripAllSearcherSeedFields(rawSearchers),
@@ -1256,6 +1266,8 @@ export class MapView {
     this.large.checked = data.largeBiomes && data.dim === 0;
     this.grid.checked = data.grid;
     this.terrain.checked = data.terrain === true;
+    this.surfaceBiome.checked = data.surfaceBiomes === true;
+    if (this.surfaceBiome.checked) this.terrain.checked = true;
     this.liquidSurface.checked = data.showLiquidSurface === true;
     localStorage.setItem('aio.grid', data.grid ? '1' : '0');
     if (data.features.length) {
@@ -1275,6 +1287,7 @@ export class MapView {
     this.syncLayerControls();
     this.schedule(true);
     this.queueFeatures();
+    this.scheduleBiomePoll();
     this.onSeedChange(data.seed);
     this.notifyVersionChange();
     this.onDimensionChange(this.getDim());
@@ -1301,6 +1314,17 @@ export class MapView {
     if (dim === 0) return 2;
     if (dim === -1 || dim === 1) return 1;
     return 0;
+  }
+
+  /** Overworld 1:1 terrain with the surface-biome checkbox on. Sample Y stays editable. */
+  private surfaceBiomeActive(): boolean {
+    return (
+      Number(this.dimension.value) === 0 &&
+      this.activeScale() === TERRAIN_SCALE &&
+      this.terrain.checked &&
+      !this.terrainFailed &&
+      this.surfaceBiome.checked
+    );
   }
 
   /**
@@ -1361,11 +1385,10 @@ export class MapView {
     this.terrainRow.hidden = !terrainDim || scale !== TERRAIN_SCALE;
     // Liquid surface only for overworld/nether while terrain is on at 1:1.
     const liquidOk =
-      this.terrain.checked &&
-      !this.terrainFailed &&
-      scale === TERRAIN_SCALE &&
-      (dim === 0 || dim === -1);
+      this.terrain.checked && !this.terrainFailed && scale === TERRAIN_SCALE && (dim === 0 || dim === -1);
     this.liquidSurfaceRow.hidden = !liquidOk;
+    const surfaceBiomeOk = dim === 0 && scale === TERRAIN_SCALE && this.terrain.checked && !this.terrainFailed;
+    this.surfaceBiomeRow.hidden = !surfaceBiomeOk;
     // Hide the loot row at 1:16 and coarser so zoomed-out maps stay readable.
     const lootOk = this.lootUiAllowed();
     const wasLootHidden = this.lootRowBox.hidden;
@@ -1376,12 +1399,9 @@ export class MapView {
     }
     this.syncYPreset();
     const hintKey =
-      dim === -1
-        ? 'common.map.terrainHintNether'
-        : dim === 1
-          ? 'common.map.terrainHintEnd'
-          : 'common.map.terrainHint';
+      dim === -1 ? 'common.map.terrainHintNether' : dim === 1 ? 'common.map.terrainHintEnd' : 'common.map.terrainHint';
     this.terrain.title = t(hintKey);
+    this.surfaceBiome.title = t('common.map.surfaceBiomeHint');
     this.liquidSurface.title = t('common.map.fluidSurfaceHint');
 
     const layer = this.terrainLayerFor(scale);
@@ -1433,6 +1453,7 @@ export class MapView {
       this.persistSession();
       this.schedule(true);
       this.queueFeatures();
+      this.scheduleBiomePoll();
     };
     this.version.addEventListener('change', () => {
       worldChanged();
@@ -1495,9 +1516,19 @@ export class MapView {
     this.large.addEventListener('change', worldChanged);
     this.terrain.addEventListener('change', () => {
       // The layer is part of the tile key, so toggling drops the whole cache.
+      if (!this.terrain.checked) this.surfaceBiome.checked = false;
       this.persistSession();
       this.syncLayerControls();
       this.queueDraw();
+      this.scheduleBiomePoll();
+    });
+    this.surfaceBiome.addEventListener('change', () => {
+      if (this.surfaceBiome.checked) this.terrain.checked = true;
+      this.persistSession();
+      this.syncLayerControls();
+      this.schedule(true);
+      this.queueDraw();
+      this.scheduleBiomePoll();
     });
     this.liquidSurface.addEventListener('change', () => {
       this.persistSession();
@@ -1639,6 +1670,7 @@ export class MapView {
     this.syncLayerControls();
     this.schedule();
     this.queueFeatures();
+    this.scheduleBiomePoll();
   }
 
   private state() {
@@ -1653,8 +1685,7 @@ export class MapView {
     } else if (terrainOn && Number.isFinite(rawY)) {
       y = rawY;
     }
-    const showLiquidSurface =
-      terrainOn && this.liquidSurface.checked && (dim === 0 || dim === -1);
+    const showLiquidSurface = terrainOn && this.liquidSurface.checked && (dim === 0 || dim === -1);
     return {
       mc: Number(this.version.value),
       seed: this.seed.value.trim() || '0',
@@ -1662,6 +1693,7 @@ export class MapView {
       largeBiomes: !!(this.large.checked && dim === 0),
       y,
       showLiquidSurface,
+      surfaceBiomes: this.surfaceBiomeActive(),
     };
   }
 
@@ -1692,9 +1724,7 @@ export class MapView {
       { dim: 1, label: 'common.map.endMarkers' },
     ]
       .map(({ dim, label }) => {
-        const items = this.features.filter(
-          (feature) => feature.dim === dim && feature.key !== 'loot_markers',
-        );
+        const items = this.features.filter((feature) => feature.dim === dim && feature.key !== 'loot_markers');
         if (!items.length) return '';
         return `
         <div class="feature-group-title">${escapeText(t(label))}</div>
@@ -1731,35 +1761,36 @@ export class MapView {
       bindFilter('map-loot-sherd', 'sherd');
     }
     this.featureBox.innerHTML = `<div class="feature-divider"></div>${groups.join('<div class="feature-divider"></div>')}`;
-    for (const root of [this.lootRowBox, this.featureBox]) root.querySelectorAll<HTMLInputElement>('input').forEach((input) => {
-      input.addEventListener('change', () => {
-        if (!input.dataset.id) return;
-        const id = Number(input.dataset.id);
-        if (input.checked) this.enabled.add(id);
-        else {
-          this.enabled.delete(id);
-          this.placed = this.placed.filter((item) => item.type !== id);
-          if (id === this.trialTypeId) this.clearTrialDetail();
-          if (id === this.strongholdTypeId) this.clearStrongholdDetail();
-          const feature = this.features.find((entry) => entry.id === id);
-          if (feature?.key === 'swamp_hut') this.clearSwampHutDetail();
-          if (this.selected?.type === id) this.clearSelection();
-        }
-        if (id === -2) this.slimeCanvas = null;
-        if (id === LOOT_MARKERS_ID) {
-          this.lootChests = [];
-          this.monumentSponge.clear();
-          this.renderFeatures();
-        } else if (this.enabled.has(LOOT_MARKERS_ID)) {
-          this.lootChests = this.lootChests.filter((info) => info.type !== id);
-          const monumentType = this.features.find((feature) => feature.key === 'monument')?.id;
-          if (id === monumentType) this.monumentSponge.clear();
-        }
-        this.persistSession();
-        this.queueDraw();
-        this.queueFeatures();
+    for (const root of [this.lootRowBox, this.featureBox])
+      root.querySelectorAll<HTMLInputElement>('input').forEach((input) => {
+        input.addEventListener('change', () => {
+          if (!input.dataset.id) return;
+          const id = Number(input.dataset.id);
+          if (input.checked) this.enabled.add(id);
+          else {
+            this.enabled.delete(id);
+            this.placed = this.placed.filter((item) => item.type !== id);
+            if (id === this.trialTypeId) this.clearTrialDetail();
+            if (id === this.strongholdTypeId) this.clearStrongholdDetail();
+            const feature = this.features.find((entry) => entry.id === id);
+            if (feature?.key === 'swamp_hut') this.clearSwampHutDetail();
+            if (this.selected?.type === id) this.clearSelection();
+          }
+          if (id === -2) this.slimeCanvas = null;
+          if (id === LOOT_MARKERS_ID) {
+            this.lootChests = [];
+            this.monumentSponge.clear();
+            this.renderFeatures();
+          } else if (this.enabled.has(LOOT_MARKERS_ID)) {
+            this.lootChests = this.lootChests.filter((info) => info.type !== id);
+            const monumentType = this.features.find((feature) => feature.key === 'monument')?.id;
+            if (id === monumentType) this.monumentSponge.clear();
+          }
+          this.persistSession();
+          this.queueDraw();
+          this.queueFeatures();
+        });
       });
-    });
   }
 
   private structureIconName(key: string, variant = 0): string {
@@ -1812,13 +1843,7 @@ export class MapView {
     this.queueDraw();
   }
 
-  private selectDungeonMarker(marker: {
-    x: number;
-    y: number;
-    z: number;
-    mob: number;
-    source: number;
-  }): void {
+  private selectDungeonMarker(marker: { x: number; y: number; z: number; mob: number; source: number }): void {
     this.selectedLootChest = null;
     this.selectGen += 1;
     this.selected = {
@@ -2139,9 +2164,7 @@ export class MapView {
               detail.pots.some((pot) => pot.creator)
             ) {
               const creatorPots = detail.pots.filter((pot) => pot.creator);
-              rows.push(
-                `<div>${escapeText(t('common.map.trialCreatorPots', { n: creatorPots.length }))}</div>`,
-              );
+              rows.push(`<div>${escapeText(t('common.map.trialCreatorPots', { n: creatorPots.length }))}</div>`);
               for (const pot of creatorPots) {
                 rows.push(
                   `<div class="muted">${escapeText(
@@ -2153,9 +2176,7 @@ export class MapView {
             if (this.lootUiAllowed() && this.enabled.has(LOOT_MARKERS_ID) && this.lootFilters.sherd) {
               const sherdPots = detail.pots.filter((pot) => pot.sherd !== 0);
               if (sherdPots.length) {
-                rows.push(
-                  `<div>${escapeText(t('common.map.trialSherdPots', { n: sherdPots.length }))}</div>`,
-                );
+                rows.push(`<div>${escapeText(t('common.map.trialSherdPots', { n: sherdPots.length }))}</div>`);
                 for (const pot of sherdPots) {
                   const names = Object.entries(LOOT_SHERD)
                     .map(([bit, meta]) => (pot.sherd & (1 << Number(bit)) ? t(`common.map.sherd_${meta.name}`) : ''))
@@ -2237,9 +2258,7 @@ export class MapView {
     if (selected.key === 'monument' && this.lootFilters.misc) {
       const sponge = this.monumentSponge.get(this.trialKey(selected.x, selected.z));
       if (sponge) {
-        rows.push(
-          `<div>${escapeText(t('common.map.spongeRooms', { count: sponge.spongeRooms }))}</div>`,
-        );
+        rows.push(`<div>${escapeText(t('common.map.spongeRooms', { count: sponge.spongeRooms }))}</div>`);
       }
     }
     this.infoDetails.innerHTML = rows.join('');
@@ -2509,9 +2528,7 @@ export class MapView {
   private geodeCountsAvailable(info: GeodeChunkInfo): boolean {
     if (info.ok === false || !info.exists) return false;
     return (
-      Number.isFinite(info.budding) &&
-      Number.isFinite(info.buddingRealistic) &&
-      Number.isFinite(info.buddingLower)
+      Number.isFinite(info.budding) && Number.isFinite(info.buddingRealistic) && Number.isFinite(info.buddingLower)
     );
   }
 
@@ -2816,12 +2833,7 @@ export class MapView {
       // Cull by the portal, not by the start icon: at the closest zoom levels
       // the icon is dozens of blocks away and already outside the viewport,
       // while the portal (and its icon marker) is still on screen.
-      if (
-        frame.maxX + 1 <= view.x0 ||
-        frame.minX >= view.x1 ||
-        frame.maxZ + 1 <= view.z0 ||
-        frame.minZ >= view.z1
-      ) {
+      if (frame.maxX + 1 <= view.x0 || frame.minX >= view.x1 || frame.maxZ + 1 <= view.z0 || frame.minZ >= view.z1) {
         continue;
       }
       out.push(item);
@@ -2830,7 +2842,10 @@ export class MapView {
   }
 
   /** Nearest portal under the cursor/click; preferred over the icon hit test. */
-  private findStrongholdPortal(screenX: number, screenY: number): { item: Placed; detail: StrongholdPortalDetail } | null {
+  private findStrongholdPortal(
+    screenX: number,
+    screenY: number,
+  ): { item: Placed; detail: StrongholdPortalDetail } | null {
     if (!this.strongholdDetailAllowed()) return null;
     let best: { item: Placed; detail: StrongholdPortalDetail } | null = null;
     let bestDistance = STRONGHOLD_PORTAL_HIT_PX * STRONGHOLD_PORTAL_HIT_PX;
@@ -2850,7 +2865,8 @@ export class MapView {
   }
 
   /** Loaded chambers whose whole-trial extent intersects the viewport. */
-  private visibleTrialChambers(): Placed[] {    if (!this.trialDetailAllowed()) return [];
+  private visibleTrialChambers(): Placed[] {
+    if (!this.trialDetailAllowed()) return [];
     const view = this.viewBounds();
     const out: Placed[] = [];
     for (const item of this.placed) {
@@ -2934,7 +2950,8 @@ export class MapView {
     // `layer` sits before `scale` so existing key parsers (which pop z/x/scale)
     // keep working unchanged. Liquid flag invalidates paint without changing layer.
     const liquid = state.showLiquidSurface ? 1 : 0;
-    return `${state.mc}|${state.seed}|${state.dim}|${state.largeBiomes ? 1 : 0}|${state.y}|${liquid}|${layer}|${scale}|${x}|${z}`;
+    const surface = state.surfaceBiomes ? 1 : 0;
+    return `${state.mc}|${state.seed}|${state.dim}|${state.largeBiomes ? 1 : 0}|${state.y}|${surface}|${liquid}|${layer}|${scale}|${x}|${z}`;
   }
 
   private draw(): void {
@@ -2995,6 +3012,23 @@ export class MapView {
   }
 
   /**
+   * Display solid height under the pointer on the current 1:1 terrain tile,
+   * or null when that tile is not cached yet.
+   */
+  private hoveredTerrainHeight(): number | null {
+    if (this.activeScale() !== 1 || this.terrainFailed) return null;
+    const layer = this.terrainLayerFor(1);
+    if (layer === 0) return null;
+    const x0 = Math.floor(this.pointer.x / TILE_CELLS) * TILE_CELLS;
+    const z0 = Math.floor(this.pointer.z / TILE_CELLS) * TILE_CELLS;
+    const tile = this.tiles.get(this.tileKey(this.state(), layer, 1, x0, z0));
+    if (!tile?.height) return null;
+    const ix = Math.min(TILE_CELLS - 1, Math.max(0, Math.floor(this.pointer.x) - x0));
+    const iz = Math.min(TILE_CELLS - 1, Math.max(0, Math.floor(this.pointer.z) - z0));
+    return tile.height[iz * TILE_CELLS + ix];
+  }
+
+  /**
    * Surface Y and cave-opening fluid level for the hovered 1:1 terrain tile.
    * Returns nothing when the pointer is over an unloaded tile or a zoom level
    * without the real terrain layer.
@@ -3040,21 +3074,14 @@ export class MapView {
       if (dim === -1 && solid < NETHER_LAVA_Y) {
         liquid = NETHER_LAVA_Y;
         kind = 2;
-      } else if (
-        dim === 0 &&
-        solid <= LAVA_TOP_BLOCK &&
-        Number.isFinite(sampleY) &&
-        sampleY > LAVA_TOP_BLOCK
-      ) {
+      } else if (dim === 0 && solid <= LAVA_TOP_BLOCK && Number.isFinite(sampleY) && sampleY > LAVA_TOP_BLOCK) {
         liquid = LAVA_TOP_BLOCK;
         kind = 2;
       }
     }
     if (liquid !== NO_LIQUID_Y) {
       // Prefer native kind; fall back to lava-sea / nether / cave-opening hints.
-      const lava =
-        kind === 2 ||
-        (kind !== 1 && (dim === -1 || liquid <= LAVA_TOP_BLOCK || opening === CAVE_LAVA));
+      const lava = kind === 2 || (kind !== 1 && (dim === -1 || liquid <= LAVA_TOP_BLOCK || opening === CAVE_LAVA));
       parts.push(t(lava ? 'common.map.lavaY' : 'common.map.waterY', { y: liquid }));
     }
     if (tile.mask && tile.floodY) {
@@ -3100,6 +3127,7 @@ export class MapView {
     if (this.terrainFailed) return;
     this.terrainFailed = true;
     this.terrain.checked = false;
+    this.surfaceBiome.checked = false;
     showNotice(t('common.error.terrain-failed'));
     this.syncLayerControls();
     this.queueDraw();
@@ -3144,10 +3172,7 @@ export class MapView {
       ctx.arc(center.x, center.y, 3, 0, Math.PI * 2);
       ctx.fill();
       if (overlay.label) {
-        const radius =
-          shape === 'square'
-            ? Math.max(1, Math.floor(overlay.outer ?? 128))
-            : (overlay.radii?.[0] ?? 128);
+        const radius = shape === 'square' ? Math.max(1, Math.floor(overlay.outer ?? 128)) : (overlay.radii?.[0] ?? 128);
         const px = radius * this.pixelsPerBlock;
         ctx.font = '12px "Segoe UI", "Microsoft YaHei", sans-serif';
         const width = ctx.measureText(overlay.label).width;
@@ -3297,8 +3322,7 @@ export class MapView {
       const midX = (view.x0 + view.x1) / 2;
       const midZ = (view.z0 + view.z1) / 2;
       const newDist =
-        Math.abs(x * scale + (TILE_CELLS * scale) / 2 - midX) +
-        Math.abs(z * scale + (TILE_CELLS * scale) / 2 - midZ);
+        Math.abs(x * scale + (TILE_CELLS * scale) / 2 - midX) + Math.abs(z * scale + (TILE_CELLS * scale) / 2 - midZ);
       let farthest: string | null = null;
       let farthestDist = -1;
       for (const [pendingKey, job] of this.pending) {
@@ -3418,13 +3442,13 @@ export class MapView {
         const liquidKindStride = heightStride ? TILE_CELLS * TILE_CELLS : 0;
         const maskStride = layer === 2 && scale === 1 ? CAVE_CELLS * CAVE_CELLS : 0;
         const floodStride = maskStride ? CAVE_CELLS * CAVE_CELLS * 2 : 0;
-        const perTile =
-          rgbaStride + heightStride + liquidStride + liquidKindStride + maskStride + floodStride;
+        const perTile = rgbaStride + heightStride + liquidStride + liquidKindStride + maskStride + floodStride;
         try {
           const buffer = await call<ArrayBuffer | Uint8Array>('renderTiles', {
             ...state,
             layer,
             showLiquidSurface: !!state.showLiquidSurface,
+            surfaceBiomes: !!state.surfaceBiomes,
             sx: TILE_CELLS,
             sz: TILE_CELLS,
             tiles: batch.map((job) => ({ scale: job.scale, x: job.x, z: job.z })),
@@ -3459,10 +3483,7 @@ export class MapView {
               );
               tile.liquidY = new Int16Array(TILE_CELLS * TILE_CELLS);
               new Uint8Array(tile.liquidY.buffer).set(
-                bytes.subarray(
-                  start + rgbaStride + heightStride,
-                  start + rgbaStride + heightStride + liquidStride,
-                ),
+                bytes.subarray(start + rgbaStride + heightStride, start + rgbaStride + heightStride + liquidStride),
               );
               tile.liquidKind = new Uint8Array(liquidKindStride);
               tile.liquidKind.set(
@@ -3487,6 +3508,7 @@ export class MapView {
             this.attempts.delete(job.key);
           });
           this.queueDraw();
+          if (this.surfaceBiomeActive()) this.scheduleBiomePoll();
         } catch (error) {
           this.readout.textContent = error instanceof Error ? error.message : String(error);
           if (generation === this.generation) {
@@ -3686,8 +3708,7 @@ export class MapView {
       return;
     }
     const mineshaftId = this.features.find((feature) => feature.key === 'mineshaft')?.id;
-    const mineshaftAllowed =
-      mineshaftId === undefined || this.pixelsPerBlock >= MINESHAFT_LOOT_MIN_PPB;
+    const mineshaftAllowed = mineshaftId === undefined || this.pixelsPerBlock >= MINESHAFT_LOOT_MIN_PPB;
     let mineshafts = 0;
     const targets = this.placed
       .filter((item) => this.enabled.has(item.type) && LOOT_STRUCTURE_TYPES.includes(item.type))
@@ -3759,9 +3780,7 @@ export class MapView {
   }
 
   private lootInfoAt(item: { x: number; z: number; type: number }): LootChestInfo | undefined {
-    return this.lootChests.find(
-      (info) => info.type === item.type && info.x === item.x && info.z === item.z,
-    );
+    return this.lootChests.find((info) => info.type === item.type && info.x === item.x && info.z === item.z);
   }
 
   /** 战利品类别筛选：未选中的类别不参与绘制/信息卡。 */
@@ -3912,14 +3931,8 @@ export class MapView {
       }
     }
     // 沙漠神殿：箱子坐标依赖地表，信息卡只提示是否含沙丘纹饰模板（无坐标）。
-    if (
-      item.type === 1 &&
-      this.lootFilters.template &&
-      info.hasTrim
-    ) {
-      rows.push(
-        `<div>${escapeText(t('common.map.lootContains', { hits: t('common.map.trim_dune') }))}</div>`,
-      );
+    if (item.type === 1 && this.lootFilters.template && info.hasTrim) {
+      rows.push(`<div>${escapeText(t('common.map.lootContains', { hits: t('common.map.trim_dune') }))}</div>`);
     }
     if (chestLines.length) {
       rows.push(`<div>${escapeText(t('common.map.lootChestsFound', { n: chestLines.length }))}</div>`);
@@ -3975,9 +3988,7 @@ export class MapView {
         }
       }
       if (hits.length) {
-        rows.push(
-          `<div>${escapeText(t('common.map.lootContains', { hits: hits.join('、') }))}</div>`,
-        );
+        rows.push(`<div>${escapeText(t('common.map.lootContains', { hits: hits.join('、') }))}</div>`);
       }
     }
 
@@ -4012,8 +4023,7 @@ export class MapView {
       if (chest.trim) return LOOT_CHEST_COLOR.trim;
       if (chest.netheriteUpgrade) return LOOT_CHEST_COLOR.netherite;
     }
-    if (this.lootFilters.disc && (chest.discKinds || chest.discFragments > 0))
-      return LOOT_CHEST_COLOR.disc;
+    if (this.lootFilters.disc && (chest.discKinds || chest.discFragments > 0)) return LOOT_CHEST_COLOR.disc;
     if (this.lootFilters.sherd && chest.sherdKinds) return LOOT_CHEST_COLOR.sherd;
     if (this.lootFilters.misc && chest.goldenApples > 0) return LOOT_CHEST_COLOR.goldenApples;
     return '';
@@ -4045,15 +4055,13 @@ export class MapView {
     };
 
     if (feature.key === 'monument') {
-      if (this.lootFilters.misc && this.monumentSponge.has(this.trialKey(item.x, item.z)))
-        draw('sponge', 'tr');
+      if (this.lootFilters.misc && this.monumentSponge.has(this.trialKey(item.x, item.z))) draw('sponge', 'tr');
       return;
     }
     if (!LOOT_STRUCTURE_ONLY_TYPES.includes(item.type)) return;
     const info = this.lootInfoAt(item);
     if (!info || !info.exists) return;
-    const showSherd =
-      this.lootFilters.sherd && this.enabled.has(LOOT_MARKERS_ID) && !!info.sherdKinds;
+    const showSherd = this.lootFilters.sherd && this.enabled.has(LOOT_MARKERS_ID) && !!info.sherdKinds;
     switch (feature.key) {
       case 'outpost':
         if (this.lootFilters.misc && info.hasAllay) draw('allay_loot', 'tr');
@@ -4073,11 +4081,7 @@ export class MapView {
         if (this.lootFilters.template && info.hasTrim) draw('trim_coast', 'br');
         break;
       case 'igloo':
-        if (
-          this.lootFilters.disc &&
-          this.enabled.has(LOOT_MARKERS_ID) &&
-          info.discKinds & (1 << 6)
-        )
+        if (this.lootFilters.disc && this.enabled.has(LOOT_MARKERS_ID) && info.discKinds & (1 << 6))
           draw('disc_flurry', 'bl');
         break;
       default:
@@ -4164,10 +4168,7 @@ export class MapView {
   }
 
   /** 精确坐标型标记的点击命中（打开所属结构的信息卡）。 */
-  private findLootMarker(
-    screenX: number,
-    screenY: number,
-  ): { item: Placed; chest: LootChest } | null {
+  private findLootMarker(screenX: number, screenY: number): { item: Placed; chest: LootChest } | null {
     if (!this.enabled.has(LOOT_MARKERS_ID)) return null;
     let best: { item: Placed; chest: LootChest } | null = null;
     let bestDistance = LOOT_MARKER_HIT_PX * LOOT_MARKER_HIT_PX;
@@ -4502,10 +4503,7 @@ export class MapView {
   }
 
   /** Click/hover hit test for Creator / sherd pot markers. */
-  private findTrialPot(
-    screenX: number,
-    screenY: number,
-  ): { item: Placed; pot: TrialCreatorPot } | null {
+  private findTrialPot(screenX: number, screenY: number): { item: Placed; pot: TrialCreatorPot } | null {
     if (!this.trialPotsVisible()) return null;
     let best: { item: Placed; pot: TrialCreatorPot } | null = null;
     let bestDistance = TRIAL_CAGE_HIT_PX * TRIAL_CAGE_HIT_PX;
@@ -4657,9 +4655,12 @@ export class MapView {
       if (from.x < 0 || from.y < 0 || from.x > this.canvas.width || from.y > this.canvas.height) continue;
       // Both endpoints off the same screen edge: skip.
       if (
-        (from.x < 0 && to.x < 0) || (from.x > this.canvas.width && to.x > this.canvas.width) ||
-        (from.y < 0 && to.y < 0) || (from.y > this.canvas.height && to.y > this.canvas.height)
-      ) continue;
+        (from.x < 0 && to.x < 0) ||
+        (from.x > this.canvas.width && to.x > this.canvas.width) ||
+        (from.y < 0 && to.y < 0) ||
+        (from.y > this.canvas.height && to.y > this.canvas.height)
+      )
+        continue;
       ctx.moveTo(from.x, from.y);
       ctx.lineTo(to.x, to.y);
     }
@@ -4688,9 +4689,12 @@ export class MapView {
       if (width < STRONGHOLD_PORTAL_MIN_PX || height < STRONGHOLD_PORTAL_MIN_PX) {
         const size = ICON_SIZE / 2;
         if (
-          center.x + size < 0 || center.y + size < 0 ||
-          center.x - size > this.canvas.width || center.y - size > this.canvas.height
-        ) continue;
+          center.x + size < 0 ||
+          center.y + size < 0 ||
+          center.x - size > this.canvas.width ||
+          center.y - size > this.canvas.height
+        )
+          continue;
         this.drawEndPortalMarker(ctx, center.x, center.y, size);
         continue;
       }
@@ -4707,7 +4711,8 @@ export class MapView {
         x - iconSize / 2 > this.canvas.width ||
         y + height + iconSize / 2 < 0 ||
         y - iconSize / 2 > this.canvas.height
-      ) continue;
+      )
+        continue;
       // Exact 3x3 footprint as a translucent highlight ...
       ctx.fillStyle = STRONGHOLD_PORTAL_FILL;
       ctx.fillRect(x, y, width, height);
@@ -4799,11 +4804,25 @@ export class MapView {
     this.biomePolledAt = performance.now();
     let name = '';
     try {
-      const biome = await call<{ name: string }>('biomeAt', {
-        ...this.state(),
-        x: Math.round(this.pointer.x),
-        z: Math.round(this.pointer.z),
-      });
+      const state = this.state();
+      let x = Math.round(this.pointer.x);
+      let z = Math.round(this.pointer.z);
+      const payload: Record<string, unknown> = { ...state, x, z };
+      if (this.surfaceBiomeActive()) {
+        const height = this.hoveredTerrainHeight();
+        if (height !== null) {
+          // Match the hovered pixel / Y= readout, which indexes with floor.
+          x = Math.floor(this.pointer.x);
+          z = Math.floor(this.pointer.z);
+          payload.x = x;
+          payload.z = z;
+          payload.y = height <= -64 ? -64 : height;
+          payload.surfaceBiomes = false;
+        } else {
+          payload.surfaceBiomes = true;
+        }
+      }
+      const biome = await call<{ name: string }>('biomeAt', payload);
       name = biome.name;
     } catch {
       name = '';

@@ -294,7 +294,7 @@ cases.terrain = {
   ),
   layer2Caves118: await terrainCase(
     {
-      mc: versions.find((item) => item.name === '1.18').id,
+      mc: versions.find((item) => item.name === '1.18.2').id,
       seed: '-1051743253566878335',
       layer: 2,
       tiles: [{ scale: 1, x: 0, z: 0 }],
@@ -303,7 +303,7 @@ cases.terrain = {
   ),
   // Same caves, caves off: a plain surface instead of the carved voids.
   layer1NoCaves: await terrainCase({
-    mc: versions.find((item) => item.name === '1.18').id,
+    mc: versions.find((item) => item.name === '1.18.2').id,
     seed: '-1051743253566878335',
     layer: 1,
     tiles: [{ scale: 1, x: 0, z: 0 }],

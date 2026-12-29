@@ -1,11 +1,7 @@
 import type { BiomeGroupSchemeId } from './biome-groups';
 import { parseBiomeGroupScheme } from './biome-groups';
 import { APP_VERSION } from './i18n';
-import {
-  liftSharedSeedFromSearchers,
-  stripAllSearcherSeedFields,
-  type SeedMode,
-} from './search-seeds';
+import { liftSharedSeedFromSearchers, stripAllSearcherSeedFields, type SeedMode } from './search-seeds';
 import type { ThemeId } from './theme';
 
 /** Reduced session schema marker (shared seed fields at top level). */
@@ -42,6 +38,8 @@ export interface MapSessionData {
   terrain?: boolean;
   /** 精确地形上是否绘制液面（默认关闭）。 */
   showLiquidSurface?: boolean;
+  /** 主世界 1:1 展示地形时按显示固体高度取群系（默认关闭）。 */
+  surfaceBiomes?: boolean;
   features: string[];
   /**
    * 战利品类别筛选（杂项/模板/唱片/陶片）。旧 session 缺省为四类全开。
@@ -96,6 +94,7 @@ export function serializeSession(data: MapSessionData, pretty = false): string {
     grid: data.grid !== false,
     terrain: data.terrain === true,
     showLiquidSurface: data.showLiquidSurface === true,
+    surfaceBiomes: data.surfaceBiomes === true,
     features: Array.isArray(data.features) ? data.features : [],
     lootFilters: normalizeLootFilters(data.lootFilters),
     seedMode: data.seedMode === 'list' ? 'list' : 'single',
@@ -210,9 +209,12 @@ export function parseSessionFile(text: string): MapSessionData | null {
   });
 }
 
-function normalizeLootFilters(
-  value: Partial<Record<'misc' | 'template' | 'disc' | 'sherd', boolean>> | undefined,
-): { misc: boolean; template: boolean; disc: boolean; sherd: boolean } {
+function normalizeLootFilters(value: Partial<Record<'misc' | 'template' | 'disc' | 'sherd', boolean>> | undefined): {
+  misc: boolean;
+  template: boolean;
+  disc: boolean;
+  sherd: boolean;
+} {
   return {
     misc: value?.misc !== false,
     template: value?.template !== false,
@@ -245,12 +247,12 @@ function normalize(
       : APP_VERSION;
   const terrain = data.terrain === true;
   const showLiquidSurface = data.showLiquidSurface === true;
+  const surfaceBiomes = data.surfaceBiomes === true;
   /* 地图中心：旧 session 没有这两个字段，缺省 0,0（保持旧行为）。 */
   const x = Number(data.x);
   const z = Number(data.z);
   const zoom = Number(data.zoom);
-  const searchersRaw =
-    data.searchers && typeof data.searchers === 'object' ? data.searchers : undefined;
+  const searchersRaw = data.searchers && typeof data.searchers === 'object' ? data.searchers : undefined;
   const lifted = liftSharedSeedFromSearchers(
     searchersRaw,
     {
@@ -276,6 +278,7 @@ function normalize(
     grid: data.grid !== false,
     terrain,
     showLiquidSurface,
+    surfaceBiomes,
     features: Array.isArray(data.features)
       ? data.features.filter((item): item is string => typeof item === 'string')
       : [],
