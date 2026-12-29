@@ -48,7 +48,7 @@
       "eta": {
         "remaining": "Phase remaining: {time}",
         "spongeRooms": "Sponge rooms: {count}",
-      "calculating": "Phase remaining: calculating...",
+        "calculating": "Phase remaining: calculating...",
         "paused": "Phase remaining: paused",
         "completed": "Phase remaining: completed"
       }
@@ -125,6 +125,8 @@
       "endMarkers": "End",
       "grid": "Coordinate grid",
       "terrain": "Show terrain",
+      "surfaceBiome": "Surface biomes",
+      "surfaceBiomeHint": "Columns above sample Y use the sample-Y biome; lower columns use the solid-surface biome, excluding liquid",
       "terrainHint": "Real terrain at 1:1 only (cheese caves and canyons; sample Y slices underground)",
       "terrainHintNether": "Nether real terrain at 1:1 only (biome colours + relief; default Y=64 slice)",
       "terrainHintEnd": "End real terrain at 1:1 only (two-tone, no biomes; default Y=128, Y≥75 full surface, lower slices)",

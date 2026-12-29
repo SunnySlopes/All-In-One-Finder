@@ -48,7 +48,7 @@
       "eta": {
         "remaining": "本阶段剩余时间: {time}",
         "spongeRooms": "海绵房：{count} 间",
-      "calculating": "本阶段剩余时间: 计算中...",
+        "calculating": "本阶段剩余时间: 计算中...",
         "paused": "本阶段剩余时间: 已暂停",
         "completed": "本阶段剩余时间: 已完成"
       }
@@ -125,6 +125,8 @@
       "endMarkers": "末地",
       "grid": "坐标网格",
       "terrain": "展示地形",
+      "surfaceBiome": "地表群系",
+      "surfaceBiomeHint": "高于采样 Y 的列显示采样 Y 处群系，更低的列显示固体地表处群系，不含液面",
       "terrainHint": "只在 1:1 绘制真实地表高度（含奶酪洞穴与峡谷；采样 Y 可切片下探）",
       "terrainHintNether": "只在 1:1 绘制下界真实地形高度（群系底色 + 起伏；默认 Y=64 切片）",
       "terrainHintEnd": "只在 1:1 绘制末地真实地形高度（双色无群系；默认 Y=128，Y≥75 完整地表，更低则切片）",

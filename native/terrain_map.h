@@ -37,5 +37,13 @@ enum MapLayer {
  * zero-filled so the wire layout stays identical.
  */
 void renderTerrainTiles(int mc, uint64_t seed, int dim, uint32_t flags, int blockY,
-                        int layer, bool showLiquidSurface, const std::vector<TileSpec> &tiles,
-                        std::vector<TileImage> &out);
+                        int layer, bool showLiquidSurface, bool surfaceBiomes,
+                        const std::vector<TileSpec> &tiles, std::vector<TileImage> &out);
+
+/**
+ * Display solid top for one overworld column, matching the 1:1 cave terrain
+ * tile at `sampleY`: y>=256 full cubiomes cave surface; 64<=y<256 hybrid
+ * (loots slice where the real surface sits above the cut); y<64 loots
+ * underground solid floor. Returns -64 when no solid is found.
+ */
+int overworldDisplaySolidTop(int mc, uint64_t seed, uint32_t flags, int x, int z, int sampleY);

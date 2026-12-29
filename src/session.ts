@@ -37,6 +37,8 @@ export interface MapSessionData {
   terrain?: boolean;
   /** 精确地形上是否绘制液面（默认关闭）。 */
   showLiquidSurface?: boolean;
+  /** 主世界 1:1 展示地形时按显示固体高度取群系（默认关闭）。 */
+  surfaceBiomes?: boolean;
   features: string[];
   /**
    * 战利品类别筛选（杂项/模板/唱片/陶片）。旧 session 缺省为四类全开。
@@ -79,6 +81,7 @@ export function serializeSession(data: MapSessionData, pretty = false): string {
     grid: data.grid !== false,
     terrain: data.terrain === true,
     showLiquidSurface: data.showLiquidSurface === true,
+    surfaceBiomes: data.surfaceBiomes === true,
     features: Array.isArray(data.features) ? data.features : [],
     lootFilters: normalizeLootFilters(data.lootFilters),
   };
@@ -222,6 +225,7 @@ function normalize(
       : APP_VERSION;
   const terrain = data.terrain === true;
   const showLiquidSurface = data.showLiquidSurface === true;
+  const surfaceBiomes = data.surfaceBiomes === true;
   /* 地图中心：旧 session 没有这两个字段，缺省 0,0（保持旧行为）。 */
   const x = Number(data.x);
   const z = Number(data.z);
@@ -240,6 +244,7 @@ function normalize(
     grid: data.grid !== false,
     terrain,
     showLiquidSurface,
+    surfaceBiomes,
     features: Array.isArray(data.features)
       ? data.features.filter((item): item is string => typeof item === 'string')
       : [],

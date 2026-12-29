@@ -371,6 +371,8 @@ interface MapSession {
   terrain: boolean;
   /** Paint liquid surfaces on overworld/nether terrain (default off). */
   showLiquidSurface?: boolean;
+  /** Sample overworld 1:1 biomes at the displayed solid height (default off). */
+  surfaceBiomes?: boolean;
   features: string[];
   lootFilters?: { misc: boolean; template: boolean; disc: boolean; sherd: boolean };
   /** 页面级状态（main.ts 注入），随存档一起恢复。 */
@@ -524,6 +526,7 @@ function parseSession(raw: string | null): MapSession | null {
       // retired `caves` flag from 0.9.0 is simply ignored.
       terrain: data.terrain === true,
       showLiquidSurface: data.showLiquidSurface === true,
+      surfaceBiomes: data.surfaceBiomes === true,
       features: Array.isArray(data.features)
         ? data.features.filter((item): item is string => typeof item === 'string')
         : [...DEFAULT_FEATURES],
@@ -652,6 +655,8 @@ export class MapView {
   private grid!: HTMLInputElement;
   private terrain!: HTMLInputElement;
   private terrainRow!: HTMLElement;
+  private surfaceBiome!: HTMLInputElement;
+  private surfaceBiomeRow!: HTMLElement;
   private liquidSurface!: HTMLInputElement;
   private liquidSurfaceRow!: HTMLElement;
   private layerHint!: HTMLElement;
@@ -716,6 +721,7 @@ export class MapView {
       </div>
       <div class="row" id="map-terrain-row">
         <label class="check-row"><input id="map-terrain" type="checkbox" /><span data-i18n="common.map.terrain"></span></label>
+        <label class="check-row" id="map-surface-biome-row" hidden><input id="map-surface-biome" type="checkbox" /><span data-i18n="common.map.surfaceBiome"></span></label>
         <label class="check-row" id="map-liquid-surface-row" hidden><input id="map-liquid-surface" type="checkbox" /><span data-i18n="common.map.fluidSurface"></span></label>
       </div>
       <div class="row" id="map-loot-row"></div>
@@ -744,6 +750,8 @@ export class MapView {
     this.grid = this.root.querySelector('#map-grid')!;
     this.terrain = this.root.querySelector('#map-terrain')!;
     this.terrainRow = this.root.querySelector('#map-terrain-row')!;
+    this.surfaceBiome = this.root.querySelector('#map-surface-biome')!;
+    this.surfaceBiomeRow = this.root.querySelector('#map-surface-biome-row')!;
     this.liquidSurface = this.root.querySelector('#map-liquid-surface')!;
     this.liquidSurfaceRow = this.root.querySelector('#map-liquid-surface-row')!;
     this.layerHint = this.root.querySelector('#map-layer-hint')!;
@@ -815,6 +823,8 @@ export class MapView {
       this.large.checked = session.largeBiomes;
       this.grid.checked = session.grid;
       this.terrain.checked = session.terrain;
+      this.surfaceBiome.checked = session.surfaceBiomes === true;
+      if (this.surfaceBiome.checked) this.terrain.checked = true;
       this.liquidSurface.checked = session.showLiquidSurface === true;
       localStorage.setItem('aio.grid', session.grid ? '1' : '0');
       // 跨 session 打开：把地图中心与缩放恢复到上次的状态（旧存档缺省 0,0 / 1:16）。
@@ -832,6 +842,7 @@ export class MapView {
     this.syncLayerControls();
     this.schedule(true);
     this.queueFeatures();
+    this.scheduleBiomePoll();
     this.loaded = true;
     if (!hadSession) this.persistSession();
     this.onSeedChange(this.getSeed());
@@ -1020,6 +1031,7 @@ export class MapView {
       grid: this.grid.checked,
       terrain: this.terrain.checked,
       showLiquidSurface: this.liquidSurface.checked,
+      surfaceBiomes: this.surfaceBiome.checked,
       features: this.features.filter((feature) => this.enabled.has(feature.id)).map((feature) => feature.key),
       lootFilters: { ...this.lootFilters },
     };
@@ -1041,6 +1053,8 @@ export class MapView {
     this.large.checked = data.largeBiomes && data.dim === 0;
     this.grid.checked = data.grid;
     this.terrain.checked = data.terrain === true;
+    this.surfaceBiome.checked = data.surfaceBiomes === true;
+    if (this.surfaceBiome.checked) this.terrain.checked = true;
     this.liquidSurface.checked = data.showLiquidSurface === true;
     localStorage.setItem('aio.grid', data.grid ? '1' : '0');
     if (data.features.length) {
@@ -1060,6 +1074,7 @@ export class MapView {
     this.syncLayerControls();
     this.schedule(true);
     this.queueFeatures();
+    this.scheduleBiomePoll();
     this.onSeedChange(data.seed);
     this.notifyVersionChange();
     this.onDimensionChange(this.getDim());
@@ -1086,6 +1101,17 @@ export class MapView {
     if (dim === 0) return 2;
     if (dim === -1 || dim === 1) return 1;
     return 0;
+  }
+
+  /** Overworld 1:1 terrain with the surface-biome checkbox on. Sample Y stays editable. */
+  private surfaceBiomeActive(): boolean {
+    return (
+      Number(this.dimension.value) === 0 &&
+      this.activeScale() === TERRAIN_SCALE &&
+      this.terrain.checked &&
+      !this.terrainFailed &&
+      this.surfaceBiome.checked
+    );
   }
 
   /**
@@ -1151,6 +1177,8 @@ export class MapView {
       scale === TERRAIN_SCALE &&
       (dim === 0 || dim === -1);
     this.liquidSurfaceRow.hidden = !liquidOk;
+    const surfaceBiomeOk = dim === 0 && scale === TERRAIN_SCALE && this.terrain.checked && !this.terrainFailed;
+    this.surfaceBiomeRow.hidden = !surfaceBiomeOk;
     // Hide the loot row at 1:16 and coarser so zoomed-out maps stay readable.
     const lootOk = this.lootUiAllowed();
     const wasLootHidden = this.lootRowBox.hidden;
@@ -1167,6 +1195,7 @@ export class MapView {
           ? 'common.map.terrainHintEnd'
           : 'common.map.terrainHint';
     this.terrain.title = t(hintKey);
+    this.surfaceBiome.title = t('common.map.surfaceBiomeHint');
     this.liquidSurface.title = t('common.map.fluidSurfaceHint');
 
     const layer = this.terrainLayerFor(scale);
@@ -1217,6 +1246,7 @@ export class MapView {
       this.persistSession();
       this.schedule(true);
       this.queueFeatures();
+      this.scheduleBiomePoll();
     };
     this.version.addEventListener('change', () => {
       worldChanged();
@@ -1279,9 +1309,19 @@ export class MapView {
     this.large.addEventListener('change', worldChanged);
     this.terrain.addEventListener('change', () => {
       // The layer is part of the tile key, so toggling drops the whole cache.
+      if (!this.terrain.checked) this.surfaceBiome.checked = false;
       this.persistSession();
       this.syncLayerControls();
       this.queueDraw();
+      this.scheduleBiomePoll();
+    });
+    this.surfaceBiome.addEventListener('change', () => {
+      if (this.surfaceBiome.checked) this.terrain.checked = true;
+      this.persistSession();
+      this.syncLayerControls();
+      this.schedule(true);
+      this.queueDraw();
+      this.scheduleBiomePoll();
     });
     this.liquidSurface.addEventListener('change', () => {
       this.persistSession();
@@ -1421,6 +1461,7 @@ export class MapView {
     this.syncLayerControls();
     this.schedule();
     this.queueFeatures();
+    this.scheduleBiomePoll();
   }
 
   private state() {
@@ -1444,6 +1485,7 @@ export class MapView {
       largeBiomes: !!(this.large.checked && dim === 0),
       y,
       showLiquidSurface,
+      surfaceBiomes: this.surfaceBiomeActive(),
     };
   }
 
@@ -2503,7 +2545,8 @@ export class MapView {
     // `layer` sits before `scale` so existing key parsers (which pop z/x/scale)
     // keep working unchanged. Liquid flag invalidates paint without changing layer.
     const liquid = state.showLiquidSurface ? 1 : 0;
-    return `${state.mc}|${state.seed}|${state.dim}|${state.largeBiomes ? 1 : 0}|${state.y}|${liquid}|${layer}|${scale}|${x}|${z}`;
+    const surface = state.surfaceBiomes ? 1 : 0;
+    return `${state.mc}|${state.seed}|${state.dim}|${state.largeBiomes ? 1 : 0}|${state.y}|${surface}|${liquid}|${layer}|${scale}|${x}|${z}`;
   }
 
   private draw(): void {
@@ -2558,6 +2601,23 @@ export class MapView {
     if (this.trialHover) parts.push(...this.trialCageLines(this.trialHover));
     const text = parts.join('  ');
     if (this.readout.textContent !== text) this.readout.textContent = text;
+  }
+
+  /**
+   * Display solid height under the pointer on the current 1:1 terrain tile,
+   * or null when that tile is not cached yet.
+   */
+  private hoveredTerrainHeight(): number | null {
+    if (this.activeScale() !== 1 || this.terrainFailed) return null;
+    const layer = this.terrainLayerFor(1);
+    if (layer === 0) return null;
+    const x0 = Math.floor(this.pointer.x / TILE_CELLS) * TILE_CELLS;
+    const z0 = Math.floor(this.pointer.z / TILE_CELLS) * TILE_CELLS;
+    const tile = this.tiles.get(this.tileKey(this.state(), layer, 1, x0, z0));
+    if (!tile?.height) return null;
+    const ix = Math.min(TILE_CELLS - 1, Math.max(0, Math.floor(this.pointer.x) - x0));
+    const iz = Math.min(TILE_CELLS - 1, Math.max(0, Math.floor(this.pointer.z) - z0));
+    return tile.height[iz * TILE_CELLS + ix];
   }
 
   /**
@@ -2894,6 +2954,7 @@ export class MapView {
             ...state,
             layer,
             showLiquidSurface: !!state.showLiquidSurface,
+            surfaceBiomes: !!state.surfaceBiomes,
             sx: TILE_CELLS,
             sz: TILE_CELLS,
             tiles: batch.map((job) => ({ scale: job.scale, x: job.x, z: job.z })),
@@ -2956,6 +3017,7 @@ export class MapView {
             this.attempts.delete(job.key);
           });
           this.queueDraw();
+          if (this.surfaceBiomeActive()) this.scheduleBiomePoll();
         } catch (error) {
           this.readout.textContent = error instanceof Error ? error.message : String(error);
           if (generation === this.generation) {
@@ -4226,11 +4288,25 @@ export class MapView {
     this.biomePolledAt = performance.now();
     let name = '';
     try {
-      const biome = await call<{ name: string }>('biomeAt', {
-        ...this.state(),
-        x: Math.round(this.pointer.x),
-        z: Math.round(this.pointer.z),
-      });
+      const state = this.state();
+      let x = Math.round(this.pointer.x);
+      let z = Math.round(this.pointer.z);
+      const payload: Record<string, unknown> = { ...state, x, z };
+      if (this.surfaceBiomeActive()) {
+        const height = this.hoveredTerrainHeight();
+        if (height !== null) {
+          // Match the hovered pixel / Y= readout, which indexes with floor.
+          x = Math.floor(this.pointer.x);
+          z = Math.floor(this.pointer.z);
+          payload.x = x;
+          payload.z = z;
+          payload.y = height <= -64 ? -64 : height;
+          payload.surfaceBiomes = false;
+        } else {
+          payload.surfaceBiomes = true;
+        }
+      }
+      const biome = await call<{ name: string }>('biomeAt', payload);
       name = biome.name;
     } catch {
       name = '';
