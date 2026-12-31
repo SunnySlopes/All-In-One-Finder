@@ -31,6 +31,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 #include "com_ptr.h"
@@ -48,7 +49,10 @@ constexpr UINT kSmokeTimer = 1;
 constexpr UINT kSmokeTimeoutMs = 30000;
 constexpr UINT kSessionTimer = 2;
 constexpr UINT kSessionIntervalMs = 5000;
+constexpr UINT kEngineWatchTimer = 3;
+constexpr UINT kEngineWatchMs = 1000;
 constexpr UINT WM_APP_ENGINE = WM_APP + 1;
+constexpr UINT WM_APP_ENGINE_DEAD = WM_APP + 2;
 
 
 // Windows 11 title bar appearance. Attribute 20 is the immersive-dark flag (19 is the
@@ -152,6 +156,8 @@ HANDLE g_engineProcess = nullptr;
 std::thread g_reader;
 std::mutex g_writeMutex;
 std::atomic<bool> g_stopping{false};
+std::mutex g_pendingMutex;
+std::unordered_set<long long> g_pendingOps;
 
 std::wstring g_sessionDir;
 std::wstring g_userDataDir;
@@ -441,6 +447,50 @@ bool writeFrame(HANDLE handle, const std::string &payload)
     return writeExact(handle, &length, sizeof(length)) && writeExact(handle, payload.data(), length);
 }
 
+void trackPendingOp(long long id)
+{
+    if (id == 0) return;
+    std::lock_guard<std::mutex> lock(g_pendingMutex);
+    g_pendingOps.insert(id);
+}
+
+void untrackPendingOp(long long id)
+{
+    if (id == 0) return;
+    std::lock_guard<std::mutex> lock(g_pendingMutex);
+    g_pendingOps.erase(id);
+}
+
+bool engineProcessAlive()
+{
+    return g_engineProcess && WaitForSingleObject(g_engineProcess, 0) == WAIT_TIMEOUT;
+}
+
+void closeEngineHandles(bool terminate)
+{
+    if (g_engineIn)
+    {
+        CloseHandle(g_engineIn);
+        g_engineIn = nullptr;
+    }
+    // Close the read pipe before joining: a dead engine does not always EOF
+    // stdout if another process still holds the inherited write end, and
+    // joining a reader blocked in ReadFile would freeze the UI thread.
+    if (g_engineOut)
+    {
+        CloseHandle(g_engineOut);
+        g_engineOut = nullptr;
+    }
+    if (g_reader.joinable()) g_reader.join();
+    if (g_engineProcess)
+    {
+        if (WaitForSingleObject(g_engineProcess, terminate ? 0 : 2000) == WAIT_TIMEOUT)
+            TerminateProcess(g_engineProcess, 0);
+        CloseHandle(g_engineProcess);
+        g_engineProcess = nullptr;
+    }
+}
+
 void readerLoop()
 {
     std::string frame;
@@ -449,6 +499,8 @@ void readerLoop()
         if (!g_stopping && IsWindow(g_hwnd))
             PostMessageW(g_hwnd, WM_APP_ENGINE, 0, reinterpret_cast<LPARAM>(new std::string(std::move(frame))));
     }
+    if (!g_stopping && IsWindow(g_hwnd))
+        PostMessageW(g_hwnd, WM_APP_ENGINE_DEAD, 0, 0);
 }
 
 bool startEngine()
@@ -509,6 +561,7 @@ bool startEngine()
     std::string ready;
     if (!readFrame(g_engineOut, ready) || ready.find("\"ready\":true") == std::string::npos)
     {
+        closeEngineHandles(true);
         return false;
     }
     g_reader = std::thread(readerLoop);
@@ -518,23 +571,7 @@ bool startEngine()
 void stopEngine()
 {
     g_stopping = true;
-    if (g_engineIn)
-    {
-        CloseHandle(g_engineIn);
-        g_engineIn = nullptr;
-    }
-    if (g_reader.joinable()) g_reader.join();
-    if (g_engineOut)
-    {
-        CloseHandle(g_engineOut);
-        g_engineOut = nullptr;
-    }
-    if (g_engineProcess)
-    {
-        TerminateProcess(g_engineProcess, 0);
-        CloseHandle(g_engineProcess);
-        g_engineProcess = nullptr;
-    }
+    closeEngineHandles(true);
 }
 
 bool sendEngine(const std::string &request)
@@ -579,6 +616,35 @@ void replyTextWithPath(long long id, const std::string &text, const std::wstring
 void replyError(long long id, const char *message)
 {
     postRaw("{\"id\":" + std::to_string(id) + ",\"ok\":false,\"error\":\"" + std::string(message) + "\"}");
+}
+
+void failPendingEngineOps()
+{
+    std::vector<long long> ids;
+    {
+        std::lock_guard<std::mutex> lock(g_pendingMutex);
+        ids.assign(g_pendingOps.begin(), g_pendingOps.end());
+        g_pendingOps.clear();
+    }
+    for (long long id : ids) replyError(id, "engine-unavailable");
+}
+
+void recoverEngine()
+{
+    if (g_stopping.load()) return;
+    // A second DEAD message can arrive after a successful restart (send failed
+    // just as the old reader posted EOF). Leave the new process alone.
+    if (engineProcessAlive() && g_engineIn && g_reader.joinable()) return;
+    std::fwprintf(stderr, L"[host] engine exited, restarting\n");
+    std::fflush(stderr);
+    failPendingEngineOps();
+    closeEngineHandles(true);
+    if (!startEngine())
+    {
+        std::fwprintf(stderr, L"[host] engine restart failed\n");
+        std::fflush(stderr);
+        closeEngineHandles(true);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -795,7 +861,15 @@ public:
                 std::fwprintf(stderr, L"[op] %hs\n", jsonField(message, "op").c_str());
                 std::fflush(stderr);
             }
-            if (!sendEngine(message)) replyError(jsonIntField(message, "id"), "engine-unavailable");
+            const long long id = jsonIntField(message, "id");
+            trackPendingOp(id);
+            if (!sendEngine(message))
+            {
+                untrackPendingOp(id);
+                replyError(id, "engine-unavailable");
+                if (!g_stopping && !engineProcessAlive() && IsWindow(g_hwnd))
+                    PostMessageW(g_hwnd, WM_APP_ENGINE_DEAD, 0, 0);
+            }
             return S_OK;
         }
         if (channel == "aio")
@@ -1098,6 +1172,11 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
         {
             if (!g_secondaryInstance) saveSession(false);
         }
+        else if (wParam == kEngineWatchTimer)
+        {
+            if (!g_stopping && g_engineProcess && !engineProcessAlive())
+                recoverEngine();
+        }
         return 0;
     case WM_APP_ENGINE:
     {
@@ -1113,11 +1192,15 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
                 PostMessageW(hwnd, WM_CLOSE, 0, 0);
             }
             if (g_config.verbose) { std::fwprintf(stderr, L"[resp] %.80hs\n", payload->c_str()); std::fflush(stderr); }
+            untrackPendingOp(jsonIntField(*payload, "id"));
             postRaw(*payload);
             delete payload;
         }
         return 0;
     }
+    case WM_APP_ENGINE_DEAD:
+        recoverEngine();
+        return 0;
     case WM_CLOSE:
         std::fwprintf(stderr, L"[host] WM_CLOSE\n");
         std::fflush(stderr);
@@ -1488,6 +1571,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int)
     ShowWindow(g_hwnd, SW_SHOWNORMAL);
     UpdateWindow(g_hwnd);
     if (!g_secondaryInstance) SetTimer(g_hwnd, kSessionTimer, kSessionIntervalMs, nullptr);
+    SetTimer(g_hwnd, kEngineWatchTimer, kEngineWatchMs, nullptr);
     if (config.smoke) SetTimer(g_hwnd, kSmokeTimer, kSmokeTimeoutMs, nullptr);
 
     if (FAILED(g_createEnv(nullptr, g_userDataDir.c_str(), nullptr, new EnvHandler())))

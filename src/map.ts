@@ -3510,20 +3510,29 @@ export class MapView {
           this.queueDraw();
           if (this.surfaceBiomeActive()) this.scheduleBiomePoll();
         } catch (error) {
-          this.readout.textContent = error instanceof Error ? error.message : String(error);
+          const message = error instanceof Error ? error.message : String(error);
+          this.readout.textContent = message;
           if (generation === this.generation) {
-            if (batch.some((job) => job.layer > 0)) {
+            // Engine death rejects in-flight ops as engine-unavailable. Retry those
+            // tiles instead of disabling terrain for the rest of the session.
+            const engineLost = message.includes('engine-unavailable');
+            if (!engineLost && batch.some((job) => job.layer > 0)) {
               // Terrain/layer requests failed: fall back to the biome map once,
               // tell the user, and never retry the expensive path this session.
               this.failTerrain();
               break;
             }
+            let giveUpFlush = false;
             for (const job of batch) {
               const tries = (this.attempts.get(job.key) ?? 0) + 1;
               this.attempts.set(job.key, tries);
-              if (tries < 3) this.pending.set(job.key, { scale: job.scale, x: job.x, z: job.z, layer: job.layer });
+              if (engineLost || tries < 3) {
+                this.pending.set(job.key, { scale: job.scale, x: job.x, z: job.z, layer: job.layer });
+              }
+              if (engineLost && tries >= 8) giveUpFlush = true;
             }
-            await new Promise((resolve) => window.setTimeout(resolve, 300));
+            if (giveUpFlush) break;
+            await new Promise((resolve) => window.setTimeout(resolve, engineLost ? 200 : 300));
           } else {
             break;
           }
@@ -4824,8 +4833,10 @@ export class MapView {
       }
       const biome = await call<{ name: string }>('biomeAt', payload);
       name = biome.name;
-    } catch {
+    } catch (error) {
       name = '';
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes('engine-unavailable')) this.biomeQueued = true;
     }
     this.biomeName = name;
     this.biomeInFlight = false;

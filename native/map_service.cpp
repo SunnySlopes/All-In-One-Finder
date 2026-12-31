@@ -659,6 +659,7 @@ void addOverworldFossils(std::vector<PlacedFeature> &out, int mc, uint64_t seed,
     }
 
     TerrainNoise tn{};
+    std::memset(&tn, 0, sizeof(tn));
     setupTerrainNoise(&tn, mc, flags);
     initTerrainNoise(&tn, seed, DIM_OVERWORLD);
 

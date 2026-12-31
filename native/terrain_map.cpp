@@ -57,6 +57,16 @@
 
 namespace {
 
+/** cubiomes requires a zeroed TerrainNoise before setupTerrainNoise(). The
+ *  spline stacks are filled by append, so reusing an object without clearing
+ *  it overflows stack[42] / fstack[151] on the second seed or version. */
+void resetAndSetupTerrainNoise(TerrainNoise *tn, int mc, uint64_t seed, int dim, uint32_t flags)
+{
+    std::memset(tn, 0, sizeof(*tn));
+    setupTerrainNoise(tn, mc, static_cast<int>(flags));
+    initTerrainNoise(tn, seed, dim);
+}
+
 // --- tile geometry -------------------------------------------------------
 constexpr int kCellSize = 4;      // vanilla XZ noise cell
 constexpr int kCellHeight = 8;    // vanilla Y noise cell
@@ -1307,8 +1317,7 @@ void renderTerrainTiles(int mc, uint64_t seed, int dim, uint32_t flags, int bloc
         const bool dimTerrain = dim == DIM_NETHER || dim == DIM_END;
         if (buildTerrain) {
             worker.tn = std::make_unique<TerrainNoise>();
-            setupTerrainNoise(worker.tn.get(), mc, flags);
-            initTerrainNoise(worker.tn.get(), seed, dim);
+            resetAndSetupTerrainNoise(worker.tn.get(), mc, seed, dim, flags);
         }
         while (true) {
             const size_t index = cursor.fetch_add(1);
@@ -1411,8 +1420,7 @@ int overworldDisplaySolidTop(int mc, uint64_t seed, uint32_t flags, int x, int z
     {
         std::lock_guard<std::mutex> lock(gSurfaceMu);
         if (!gSurfaceReady || gSurfaceMc != mc || gSurfaceSeed != seed || gSurfaceFlags != flags) {
-            setupTerrainNoise(&gSurfaceTn, mc, static_cast<int>(flags));
-            initTerrainNoise(&gSurfaceTn, seed, DIM_OVERWORLD);
+            resetAndSetupTerrainNoise(&gSurfaceTn, mc, seed, DIM_OVERWORLD, flags);
             gSurfaceMc = mc;
             gSurfaceSeed = seed;
             gSurfaceFlags = flags;
